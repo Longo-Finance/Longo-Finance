@@ -409,9 +409,99 @@ function echeqMonths(list,id){
   document.getElementById(id).innerHTML=ks.length?ks.map(k=>`<div class="erow"><span style="width:58px">${MES[+k.slice(5)]} ${k.slice(2,4)}</span><span style="flex:0 0 150px;color:var(--muted)">${m[k].n} ${m[k].n===1?'cheque':'cheques'} · ${esc([...m[k].iss].join(', '))}</span><span class="ebar"><i style="width:${(m[k].nom/mx*100).toFixed(0)}%"></i></span><span class="mono" style="flex:0 0 90px;text-align:right">${fA(m[k].nom)}</span></div>`).join(''):'<div class="note">Sin ECHEQs en cartera.</div>';
 }
 
+// ═══════════ AFORO DE CAUCIÓN ═══════════
+// Garantía computable (valor × aforo de la Circular N°3572) contra la deuda de la cuenta: efectivo neto deudor en pesos
+// y en dólares (incluye la caución tomadora). En títulos públicos suma TIR, lo que queda por devengar y vencimientos por año.
+const TIPOS_B=['Tasa fija','TAMAR','CER','Dólar'];
+const TIPOC={'Tasa fija':'#1f4e8c','TAMAR':'#d9822b','CER':'#1d9a78','Dólar':'#6a4ce2'};
+const TIPO_FIJO={TXMJ8:'TAMAR',TMVE8:'Dólar'};
+function tipoBono(r){
+  if(TIPO_FIJO[r.tk])return TIPO_FIJO[r.tk];
+  const n=String(r.name||'').toUpperCase();
+  if(r.sec==='USD'||DL.has(r.tk)||/\bUSD\b|U\$S|D[OÓ]LAR|VINC/.test(n))return'Dólar';
+  if(/TAMAR/.test(n)||/^TM[A-Z]\d\d$/.test(r.tk))return'TAMAR';
+  if(/CER|AJUST/.test(n)||/^(TZX|TX\d|X\d|DIC|PAR|CUA)/.test(r.tk))return'CER';
+  return'Tasa fija';
+}
+function aforoCuenta(a){
+  const AFO=D.aforos||{}, m={};
+  L[a].filter(r=>!r.cash).forEach(r=>{
+    const k=r.isE?'ECHEQ':r.tk;
+    const x=m[k]=m[k]||{tk:k,name:r.isE?'Cheques electrónicos':r.name,g:r.g,sec:r.sec,clase:r.clase,ars:0,n:0,tp:r.g==='Títulos Públicos'||r.clase==='Letras',r};
+    x.ars+=r.ars||0;x.n++;
+  });
+  const hoy=Date.now(), rows=Object.values(m).filter(x=>x.ars>0).map(x=>{
+    const af=x.tk==='ECHEQ'?0:(AFO[x.tk]!=null?AFO[x.tk]:0);
+    const o=Object.assign(x,{af,comp:x.ars*af/100});
+    if(x.tp){const b=(D.bonos||{})[x.tk];o.tipo=tipoBono(x.r);
+      if(b&&b.vto){const vt=Date.parse(b.vto+'T12:00:00-03:00'),dias=Math.max(0,Math.round((vt-hoy)/864e5));
+        Object.assign(o,{tir:b.tir,tem:(Math.pow(1+b.tir/100,1/12)-1)*100,vto:vt,anio:new Date(vt).getFullYear(),dias,pend:(Math.pow(1+b.tir/100,dias/365)-1)*100});o.pendArs=o.ars*o.pend/100}
+      else{const mm=String(x.name).match(/\b(20[2-6]\d)\b/)||String(x.name).match(/\d{1,2}[\/.]\d{1,2}[\/.](\d{2})\b/);if(mm)o.anio=+(mm[1].length===2?'20'+mm[1]:mm[1])}}
+    return o}).sort((p,q)=>q.ars-p.ars);
+  const c=CTA[a], dARS=Math.max(0,-(c.efARS||0)), dUSD=Math.max(0,-(c.efUSD||0)), deuda=dARS+dUSD*TC;
+  const valor=sum(rows,x=>x.ars), comp=sum(rows,x=>x.comp), tp=rows.filter(x=>x.tp), tpv=sum(tp,x=>x.ars);
+  const conT=tp.filter(x=>x.tir!=null), cau=D.caucion&&D.caucion.tna;
+  return{rows,valor,comp,deuda,dARS,dUSD,uso:comp?deuda/comp*100:(deuda?Infinity:0),margen:comp-deuda,tp,tpv,
+    tir:sum(conT,x=>x.tir*x.ars)/(sum(conT,x=>x.ars)||1),pend:sum(conT,x=>x.pendArs),
+    devMes:sum(conT.filter(x=>x.tipo==='Tasa fija'||x.tipo==='TAMAR'),x=>x.ars*x.tem/100),
+    costoMes:cau?dARS*(Math.pow(1+cau/36500,365/12)-1):null}
+}
+function usoCls(u){return u>=100?'neg':u>=95?'neu':'pos'}
+function aforoHTML(a){
+  const f=aforoCuenta(a);if(!f.rows.length)return'';
+  const st=usoCls(f.uso), cero=f.rows.filter(x=>x.af===0), cau=D.caucion;
+  const h=Math.max(200,f.rows.length*22+60);
+  let out=`<div class="sec-h"><h3>Aforo de caución</h3><span class="tc">Circular N°3572 · garantía computable = valor × aforo</span></div>
+  <div class="kpis">
+    ${kpi('Garantía computable',fA(f.comp),'aforo promedio '+nf(f.valor?f.comp/f.valor*100:0,1)+'%')}
+    ${kpi('Deuda a cubrir',fA(f.deuda),[f.dARS>1?fA(f.dARS)+' en pesos':'',f.dUSD>1?fU(f.dUSD)+' en dólares':''].filter(Boolean).join(' + ')||'sin deuda')}
+    ${kpi('Uso de la garantía',isFinite(f.uso)?nf(f.uso,1)+'%':'—',f.margen>=0?'margen libre '+fA(f.margen):'faltan '+fA(-f.margen),st)}
+    ${kpi('Baja que tolera',f.margen>0&&f.comp?nf(f.margen/f.comp*100,1)+'%':'0%','antes de quedar sin margen',st)}
+  </div>
+  <div class="card"><div class="ct">Valor de mercado y parte que computa como garantía<span class="hint">Azul: computa · gris: recorte del aforo</span></div>
+    <div class="chart" style="height:${h}px"><canvas id="af-${a}"></canvas></div>
+    ${cero.length?`<div class="note">No están en la lista y no computan: ${cero.map(x=>esc(x.tk)+' ('+fA(x.ars)+(x.tk==='ECHEQ'?', '+x.n+' cheques':'')+')').join(', ')}.</div>`:''}</div>`;
+  if(f.tp.length){
+    out+=`<div class="kpis">
+      ${kpi('Títulos públicos',fA(f.tpv),nf(f.valor?f.tpv/f.valor*100:0,0)+'% de los activos')}
+      ${kpi('TIR promedio',nf(f.tir,1)+'%','ponderada por valor (Rava)')}
+      ${kpi('Queda por devengar',fA(f.pend),'hasta el vencimiento, a TIR constante')}
+      ${f.devMes>0&&f.costoMes!=null&&f.valor&&f.tpv/f.valor>=.5?kpi('Devengan por mes (pesos)',fA(f.devMes),'contra '+fA(f.costoMes)+' de caución',f.devMes>=f.costoMes?'pos':'neg'):''}
+    </div>
+    <div class="grid2"><div class="card"><div class="ct">Vencimientos de títulos públicos por año</div><div class="chart"><canvas id="vt-${a}"></canvas></div></div>
+    <div class="card"><div class="ct">Rendimiento mensual por bono${cau?`<span class="hint">línea: caución ${nf(cau.tna,1)}% TNA</span>`:''}</div><div class="chart"><canvas id="tem-${a}"></canvas></div></div></div>
+    <div class="card"><div class="ct">Títulos públicos: aforo, TIR y devengamiento</div><div class="tw"><table><thead><tr><th class="l">Especie</th><th class="l">Tipo</th><th>Valor ARS</th><th>Aforo</th><th>Computa</th><th>TIR</th><th>TEM</th><th>Vence</th><th>Días</th><th>Por devengar</th><th>$ por devengar</th></tr></thead><tbody>
+    ${f.tp.map(x=>`<tr><td class="l"><span class="tk">${esc(x.tk)}</span></td><td class="l">${x.tipo}${x.tipo==='CER'?' · real':x.tipo==='Dólar'?' · en USD':''}</td><td class="mono">${fA(x.ars)}</td><td class="mono">${nf(x.af,0)}%</td><td class="mono">${fA(x.comp)}</td><td class="mono">${x.tir!=null?nf(x.tir,1)+'%':'—'}</td><td class="mono">${x.tem!=null?nf(x.tem,2)+'%':'—'}</td><td class="mono">${x.vto?dmy(x.vto):(x.anio||'—')}</td><td class="mono">${x.dias!=null?x.dias:'—'}</td><td class="mono">${x.pend!=null?nf(x.pend,1)+'%':'—'}</td><td class="mono">${x.pendArs!=null?fA(x.pendArs):'—'}</td></tr>`).join('')}
+    </tbody></table></div><div class="note">TIR y vencimientos de Rava. Por devengar = (1 + TIR)^(días/365) − 1 sobre el valor de hoy: los bonos con cupón suponen reinvertirlo a la TIR, los TAMAR suponen la tasa actual, los CER están en términos reales y los de dólar en USD. Los bonos que amortizan se ubican en el año de su vencimiento final.</div></div>`;
+  }
+  return out;
+}
+function aforoCharts(a){
+  const f=aforoCuenta(a);if(!f.rows.length)return;
+  const rs=f.rows;
+  chart('af-'+a,{type:'bar',data:{labels:rs.map(x=>x.tk),datasets:[
+      {label:'Computa',data:rs.map(x=>x.comp),backgroundColor:css('--accent'),borderRadius:3,stack:'s'},
+      {label:'Recorte',data:rs.map(x=>x.ars-x.comp),backgroundColor:css('--border'),borderRadius:3,stack:'s'}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},
+      tooltip:{callbacks:{title:c=>rs[c[0].dataIndex].tk,label:c=>{const x=rs[c.dataIndex];return c.datasetIndex?` Recorte ${fA(x.ars-x.comp)}`:` Aforo ${nf(x.af,0)}% → computa ${fA(x.comp)} de ${fA(x.ars)}`}}}},
+      scales:{x:{stacked:true,ticks:{callback:v=>fA(v)}},y:{stacked:true,grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}}});
+  if(!f.tp.length)return;
+  const yrs=[...new Set(f.tp.map(x=>x.anio||'s/d'))].sort();
+  chart('vt-'+a,{type:'bar',data:{labels:yrs.map(String),datasets:TIPOS_B.map(t=>({label:t,data:yrs.map(y=>sum(f.tp.filter(x=>(x.anio||'s/d')===y&&x.tipo===t),x=>x.ars)),backgroundColor:TIPOC[t],borderRadius:3,stack:'v'})).filter(d=>d.data.some(v=>v>0))},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{position:'bottom',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},
+      tooltip:{callbacks:{label:c=>{const y=yrs[c.dataIndex];const tk=f.tp.filter(x=>(x.anio||'s/d')===y&&x.tipo===c.dataset.label).map(x=>x.tk).join(', ');return ` ${c.dataset.label}: ${fA(c.parsed.y)} (${tk})`},
+        footer:c=>{const y=yrs[c[0].dataIndex];const t=sum(f.tp.filter(x=>(x.anio||'s/d')===y),x=>x.ars);return `Total ${fA(t)} · ${nf(f.tpv?t/f.tpv*100:0,0)}% de los bonos`}}}},
+      scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:v=>fA(v)}}}}});
+  const tb=f.tp.filter(x=>x.tem!=null).sort((p,q)=>q.tem-p.tem), cau=D.caucion&&D.caucion.tna, ct=cau?(Math.pow(1+cau/36500,365/12)-1)*100:null;
+  const ds=[{type:'bar',label:'TEM',data:tb.map(x=>x.tem),backgroundColor:tb.map(x=>TIPOC[x.tipo]),borderRadius:3}];
+  if(ct!=null)ds.push({type:'line',label:'Caución',data:tb.map(()=>ct),borderColor:css('--red'),borderDash:[5,4],borderWidth:2,pointRadius:0});
+  chart('tem-'+a,{data:{labels:tb.map(x=>x.tk),datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:c=>{if(c.datasetIndex)return ` Caución ${nf(ct,2)}% mensual`;const x=tb[c.dataIndex];return ` ${x.tipo}: TEM ${nf(x.tem,2)}% · TIR ${nf(x.tir,1)}%${x.tipo==='CER'?' (real)':x.tipo==='Dólar'?' (USD)':''}`}}}},
+      scales:{y:{ticks:{callback:v=>v+'%'}},x:{grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}}});
+}
+
 // ═══════════ CUENTA ═══════════
 const AF={};
-function aforo(a){const r=L[a];const bonos=sum(r.filter(x=>x.bond),x=>x.ars);const cau=S[a].caucARS;const deud=-Math.min(0,CTA[a].dineroARS);return{bonos,cau,deud,pct:bonos?cau/bonos*100:0,pctD:bonos?(cau+deud)/bonos*100:0}}
 function renderAcct(a){
   const st=AF[a]=AF[a]||{q:'',view:'orig',sort:{},closed:{}};
   const el=document.getElementById('s-c'+a), s=S[a], mega=MEGA.has(a);
@@ -427,8 +517,8 @@ function renderAcct(a){
     ${kpi('Var. del día',fA(s.vdArs),fPct(s.prevArs?s.vdArs/s.prevArs*100:0)+' sobre la cartera',cl(s.vdArs))}
     ${plParts.join('')}
   </div>
-  ${mega?`<div class="grid3"><div class="card"><div class="ct">Aforo caución tomadora</div><div id="g-${a}"></div></div><div class="card"><div class="ct">Bonos y letras por vencimiento</div><div class="chart"><canvas id="lad-${a}"></canvas></div></div></div>`:
-   `<div class="grid2"><div class="card"><div class="ct">Composición (cartera, sin caución)</div><div class="chart"><canvas id="pie-${a}"></canvas></div></div><div class="card"><div class="ct">Variación del día por especie</div><div class="chart"><canvas id="bar-${a}"></canvas></div></div></div>`}
+  ${mega?'':`<div class="grid2"><div class="card"><div class="ct">Composición (cartera, sin caución)</div><div class="chart"><canvas id="pie-${a}"></canvas></div></div><div class="card"><div class="ct">Variación del día por especie</div><div class="chart"><canvas id="bar-${a}"></canvas></div></div></div>`}
+  ${aforoHTML(a)}
   ${hasE?`<div class="card"><div class="ct">ECHEQs — acreditaciones por mes</div><div id="ech-${a}"></div></div>`:''}
   <div class="toolbar">
     <input type="search" id="q-${a}" placeholder="Buscar especie o emisor…" value="${esc(st.q)}">
@@ -441,12 +531,8 @@ function renderAcct(a){
   el.querySelector('#x-'+a).onclick=()=>{const d=el.querySelectorAll('#rep-'+a+' details');const open=[...d].some(x=>!x.open);d.forEach(x=>{x.open=open;st.closed[x.dataset.key]=!open})};
   renderReport(a);
   const rows=L[a].filter(r=>!r.cash);
-  if(mega){const f=aforo(a);const col=f.pct>90?css('--red'):f.pct>=80?css('--green'):css('--yellow');
-    document.getElementById('g-'+a).innerHTML=`<div class="gauge"><div class="gpct ${f.pct>90?'neg':f.pct>=80?'pos':''}">${f.pct.toFixed(1)}%</div><div style="width:100%"><div class="gbar"><div class="gfill" style="width:${Math.min(f.pct,100)}%;background:${col}"></div></div><div class="glab"><span>0%</span><span style="color:var(--green);font-weight:600">Óptimo 80%–90%</span><span>100%</span></div></div>
-      <div class="note">Caución ${fA(f.cau)} / bonos y letras ${fA(f.bonos)}${f.deud>1?` · con ${fA(f.deud)} de dinero deudor: ${f.pctD.toFixed(1)}%`:''}</div></div>`;
-    const g={};rows.filter(r=>r.bond).forEach(r=>{const nm=String(r.name);const m=nm.match(/\b(20[2-6]\d)\b/)||nm.match(/\d{1,2}[\/.]\d{1,2}[\/.](\d{2})\b/)||String(r.tk).match(/(\d\d)$/);const yy=m?(m[1].length===2?'20'+m[1]:m[1]):'s/d';g[yy]=(g[yy]||0)+r.ars});const ks=Object.keys(g).sort();
-    chart('lad-'+a,{type:'bar',data:{labels:ks,datasets:[{data:ks.map(k=>g[k]),backgroundColor:PAL,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fA(c.parsed.y)}}},scales:{y:{ticks:{callback:v=>fA(v)}},x:{grid:{display:false}}}}});
-  } else {
+  aforoCharts(a);
+  if(!mega){
     const by={};rows.forEach(r=>by[r.g]=(by[r.g]||0)+r.ars);const ks=GORD.filter(k=>by[k]>0);
     chart('pie-'+a,{type:'doughnut',data:{labels:ks,datasets:[{data:ks.map(k=>by[k]),backgroundColor:PAL,borderColor:css('--surface'),borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',animation:false,plugins:{legend:{position:'right',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>{const t=c.dataset.data.reduce((x,y)=>x+y,0);return ` ${c.label}: ${fA(c.parsed)} (${(c.parsed/t*100).toFixed(1)}%)`}}}}}});
     const top=rows.filter(r=>r.vd!=null).sort((x,y)=>Math.abs(y.vd)-Math.abs(x.vd)).slice(0,12);
@@ -501,7 +587,7 @@ function renderReport(a){
 // ═══════════ ALERTAS ═══════════
 function decisionAlerts(){
   const A=[];
-  ORDER.filter(a=>MEGA.has(a)).forEach(a=>{const f=aforo(a);A.push([f.pct>90?'neg':f.pct<80?'neu':'pos',`Aforo ${a}: ${f.pct.toFixed(1)}% — ${f.pct>90?'sobre el rango óptimo 80–90%':f.pct<80?'bajo el rango óptimo (capacidad sin usar)':'en rango óptimo 80–90%'}`,`Caución ${fA(f.cau)} / bonos y letras ${fA(f.bonos)}`])});
+  ORDER.forEach(a=>{const f=aforoCuenta(a);if(!f.deuda||!f.rows.length)return;const u=f.uso;A.push([u>=100?'neg':u>=95?'neu':'pos',`Aforo ${a} ${ACC[a].s}: uso de la garantía ${isFinite(u)?u.toFixed(1)+'%':'—'} — ${u>=100?'faltan '+fA(-f.margen):'margen libre '+fA(f.margen)}`,`Deuda ${fA(f.deuda)} / garantía computable ${fA(f.comp)} (Circular N°3572)`])});
   ORDER.forEach(a=>{if(MEGA.has(a))return;const d=-Math.min(0,CTA[a].dineroARS);if(d>1e6)A.push(['neu',`${a} ${ACC[a].s}: ${fA(d)} de dinero deudor fuera de la caución`,'Saldo deudor en pesos que no se renovó en la caución tomadora.'])});
   ORDER.forEach(a=>{const r=L[a].filter(x=>!x.cash),tot=sum(r,x=>x.ars);const by={};r.forEach(x=>by[x.cat]=(by[x.cat]||0)+x.ars);
     if(!MEGA.has(a)&&a!=='11710')Object.entries(by).forEach(([k,v])=>{if(tot&&v/tot>.4)A.push(['neu',`${a} ${ACC[a].s}: ${k} = ${(v/tot*100).toFixed(0)}% de la cartera`,'Supera la referencia del 40% por moneda/clase.'])});

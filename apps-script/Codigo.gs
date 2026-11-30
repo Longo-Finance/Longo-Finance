@@ -504,6 +504,59 @@ function ravaBonos_() {
     return o;
   } catch (e) { return {}; }
 }
+// Aforos de caución: Circular N°3572, Anexo I "Listas de especies aceptadas como garantía".
+// Porcentaje del valor de mercado que computa como garantía. Lo que no figura (ECHEQ, BYMA, MR35O, INVJ…) computa 0%.
+// Si existe la hoja "Aforos" (columnas Especie | Aforo %), sus valores reemplazan o agregan a esta lista.
+const AFOROS = {
+  // Títulos públicos
+  T30A7: 90, TZXM8: 90, TMG27: 90, TMG28: 90, TZX28: 80, TY30P: 80, TML27: 80, T31Y7: 90, T30J7: 85, TMF28: 90, TMVE8: 80,
+  TXMJ8: 90, TZV27: 90, TZV28: 85, AL35: 85, AO28: 85, AE38: 85, AL29: 85, AL30: 85, AL41: 85, AN29: 85, AO27: 85, AO29: 85,
+  GD29: 90, GD30: 85, GD35: 85, GD38: 85, GD41: 90, GD46: 80, BPOA7: 90, BPOB7: 90, BPOC7: 85, BPOD7: 85, BPOA8: 85, BPOB8: 85,
+  DICP: 85, PARP: 70, CUAP: 70, TX26: 85, TX28: 85, TX31: 85, TZX26: 85, TZX27: 85, TZXD6: 95, TZXD7: 80, TZXD8: 80, TMF27: 90,
+  TZXM7: 85, TZXA7: 90, TZXY7: 85, TZXS7: 85, TZXS8: 85, TXMJ9: 90, T15E7: 85, TTD26: 85, D31M7: 80, D10Y7: 85, S29E7: 85, S26F7: 85,
+  // Acciones
+  GGAL: 80, YPFD: 85, BBAR: 70, BMA: 70, CEPU: 80, LOMA: 80, PAMP: 85, SUPV: 70, TGSU2: 80, TRAN: 70, VALO: 75, COME: 75, METR: 75,
+  TGNO4: 70, ECOG: 70, IRSA: 75, ALUA: 80, AGRO: 60,
+  // CEDEARs
+  AAL: 85, EWZ: 85, GOOGL: 85, IBM: 85, JD: 85, MCD: 85, MELI: 85, META: 85, MU: 85, NFLX: 85, NKE: 85, NU: 85, NVDA: 85,
+  SNDK: 85, SPY: 85, TSM: 85, UBER: 85, ETHA: 80, IBIT: 80,
+};
+function aforos_(ss) {
+  const o = Object.assign({}, AFOROS), h = ss.getSheetByName('Aforos');
+  if (h && h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 2).getValues().forEach(r => {
+    const t = String(r[0] || '').trim().toUpperCase(), v = Number(r[1]);
+    if (t && isFinite(v)) o[t] = v <= 1 ? v * 100 : v;   // acepta 0,85 o 85
+  });
+  return o;
+}
+// TIR y vencimiento (Rava) de los bonos que hay en cartera, para la sección de aforo de la página. Se guarda 30 min.
+function bonosWeb_(lines) {
+  const pedidos = {};
+  lines.filter(l => l.clase === 'Bonos' || l.clase === 'Letras').forEach(l => {
+    pedidos[l.ticker] = RAVA_USD[l.ticker] || (l.moneda === 'USD' ? l.ticker + 'D' : l.ticker);
+  });
+  const claves = Object.keys(pedidos).sort();
+  if (!claves.length) return {};
+  const cache = CacheService.getScriptCache(), k = 'bonosWeb:' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, claves.join(',')));
+  const c = cache.get(k);
+  if (c) return JSON.parse(c);
+  const ref = ravaBonos_(), out = {};
+  claves.forEach(t => { const b = ref[pedidos[t]] || ref[t]; if (b && isFinite(b.tir)) out[t] = { tir: b.tir, vto: b.vto }; });
+  if (Object.keys(out).length) cache.put(k, JSON.stringify(out), 1800);
+  return out;
+}
+// Tasa de caución en pesos (TNA %) del plazo con más volumen en Rava. Se guarda 30 min.
+function caucionWeb_() {
+  const cache = CacheService.getScriptCache(), c = cache.get('caucionWeb');
+  if (c) return JSON.parse(c);
+  try {
+    const x = (fetchJson_(RAVA_URL).datos || []).filter(d => /^PESOS-\d{4}$/.test(d.simbolo) && parseFloat(d.ultimo) > 0)
+      .sort((a, b) => (parseFloat(b.volefectivo) || 0) - (parseFloat(a.volefectivo) || 0))[0];
+    const out = x ? { tna: parseFloat(x.ultimo), hora: x.hora || '', plazo: x.simbolo } : null;
+    if (out) cache.put('caucionWeb', JSON.stringify(out), 1800);
+    return out;
+  } catch (e) { return null; }
+}
 // Curvas de bonos al estilo de El Dashboard: cada familia con sus puntos (x = duration modificada o días al
 // vencimiento, y = TIR o TEM en %). Con datos de Rava; se guardan en el Historial para comparar con el cierre anterior.
 const FAMILIAS = [
@@ -1106,5 +1159,6 @@ function getData() {
       mepNasini: num(C.getRange('B3').getValue()), tenenciasAl: String(C.getRange(CFG.tenencias).getDisplayValue()),
       estado: String(C.getRange(CFG.estado).getValue()), diasProx: Number(C.getRange(CFG.diasProx).getValue()) || 30, ahora: Date.now() },
     lines, cuentas, cheques, alertas, movimientos, informes: informesParaWeb_(ss),
+    aforos: aforos_(ss), bonos: bonosWeb_(lines), caucion: caucionWeb_(),
   };
 }
