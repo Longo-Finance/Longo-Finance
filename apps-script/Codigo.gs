@@ -6,7 +6,7 @@
  * - generarPremarket() cada 30 min entre 8:00 y 11:30, generarPostmarket() cada 30 min entre 18:00 y 20:00 (lunes a viernes;
  *   fuera de esas franjas no hace nada) y generarSemanal() lunes 8:00:
  *   arman los informes con datos públicos (Rava, TradingView, DolarApi, ArgentinaDatos), diarios y portales (Ámbito, Infobae,
- *   El Cronista, La Nación, CNBC, MarketWatch, Yahoo Finance, Google Noticias) y, si están configurados, X y la portada con Claude.
+ *   El Cronista, iProfesional, La Nación, CNBC, MarketWatch, Yahoo Finance, Google Noticias) y, si están configurados, X y la portada con Claude.
  * - doGet(): sirve la página web (Portfolio, Alertas e Informes).
  *
  * No envía mails. Instalación: menú Carteras → "Instalar automatizaciones" (una sola vez).
@@ -322,6 +322,9 @@ const RSS = [
   ['Ámbito', 'https://www.ambito.com/rss/pages/negocios.xml', 'argentina'],
   ['Infobae', 'https://www.infobae.com/arc/outboundfeeds/rss/category/economia/', 'argentina'],
   ['El Cronista', 'https://www.cronista.com/arc/outboundfeeds/rss/?outputType=xml', 'argentina'],
+  ['iProfesional', 'https://www.iprofesional.com/rss/finanzas', 'argentina'],
+  ['iProfesional', 'https://www.iprofesional.com/rss/economia', 'argentina'],
+  ['iProfesional', 'https://www.iprofesional.com/rss/negocios', 'argentina'],
   ['La Nación', 'https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/economia/?outputType=xml', 'argentina'],
   ['CNBC', 'https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258', 'mundo'],
   ['MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories', 'mundo'],
@@ -600,7 +603,30 @@ function noticias_(horas, max, claves) {
   out.sort((a, b) => b.score - a.score || b.fecha - a.fecha);
   const tope = Math.ceil(max / 2), cuenta = {}, sel = [];
   out.forEach(x => { if (sel.length < max && (cuenta[x.seccion] = (cuenta[x.seccion] || 0) + 1) <= tope) sel.push(x); });
-  return sel.map(({ score, ...x }) => x);
+  return sel.map(({ score, ...x }) => traducirNoticia_(x));
+}
+
+// Traducción al español de titulares y posteos en inglés (LanguageApp de Google: sin costo y sin tokens).
+const EN_PAL = ['the', 'and', 'of', 'to', 'in', 'is', 'for', 'on', 'with', 'as', 'its', 'are', 'after', 'from', 'by', 'stocks', 'shares', 'says', 'will', 'has', 'than', 'merger', 'talks', 'rally', 'falls', 'rises', 'earnings', 'deal', 'market', 'markets', 'rate', 'cuts', 'hike', 'surge', 'slump', 'record', 'week', 'investors', 'why', 'what', 'how', 'be', 'at', 'it', 'this'];
+const ES_PAL = ['de', 'la', 'el', 'que', 'en', 'los', 'las', 'por', 'con', 'del', 'para', 'una', 'se', 'su', 'al', 'es', 'y'];
+function esIngles_(s) {
+  const w = String(s || '').toLowerCase().match(/[a-záéíóúñ']+/g) || [];
+  const en = w.filter(x => EN_PAL.includes(x)).length, es = w.filter(x => ES_PAL.includes(x)).length;
+  return w.length >= 4 && en >= 2 && en > es * 1.5;
+}
+function traducir_(s) {
+  if (!s) return s;
+  const C = CacheService.getScriptCache();
+  const k = 'tr_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8));
+  const c = C.get(k);
+  if (c) return c;
+  try { const t = LanguageApp.translate(s, 'en', 'es'); if (t) { C.put(k, t, 21600); return t; } } catch (e) { console.warn('Traducción: ' + e.message); }
+  return s;
+}
+function traducirNoticia_(x) {
+  if (!esIngles_(x.titulo + ' ' + (x.resumen || ''))) return x;
+  const t = traducir_(x.titulo);
+  return Object.assign({}, x, { titulo: t, resumen: x.resumen ? corto_(traducir_(x.resumen), 260) : '', traducido: t !== x.titulo });
 }
 
 // Posteos recientes de X de las cuentas seguidas. Requiere la propiedad del script X_BEARER_TOKEN
@@ -660,7 +686,8 @@ function telegram_(horas) {
 function redes_(claves, horas) {
   const x = posteosX_(claves), tg = telegram_(horas);
   if (x == null && !tg.length) return null;
-  return (x || []).map(p => Object.assign({ red: 'X' }, p)).concat(tg).slice(0, 12);
+  return (x || []).map(p => Object.assign({ red: 'X' }, p)).concat(tg).slice(0, 12)
+    .map(p => { if (!esIngles_(p.texto)) return p; const t = traducir_(p.texto); return Object.assign({}, p, { texto: t, traducido: t !== p.texto }); });
 }
 
 // Titular, bajada, claves y lectura del día redactados por Claude a partir de los datos del informe.
@@ -712,7 +739,7 @@ function datosEditorial_(inf) {
     titulares: (inf.noticias || []).map(n => ({ seccion: n.seccion, fuente: n.fuente, titulo: n.titulo, resumen: n.resumen })),
     x: (inf.x || []).map(p => ({ cuenta: p.usuario, texto: p.texto })),
     researchIOL: inf.iol ? { noticiasDeMercado: inf.iol.diario ? inf.iol.diario.resumen : null,
-      estrategiaDelMes: inf.iol.estrategia ? inf.iol.estrategia.enfoque.map(e => corto_(e.t, 300)) : null } : null,
+      informesEspeciales: (inf.iol.especiales || []).map(e => e.titulo + ': ' + corto_(e.resumen, 200)) } : null,
   };
 }
 // Riesgo país, Merval y MEP de las últimas ruedas registradas (más antigua primero), para los gráficos de tendencia.
@@ -814,7 +841,7 @@ function fuentes_(inf) {
   const f = [iolConfigurado_() ? 'BYMA vía Invertir Online' : 'BYMA vía Rava Bursátil', 'Rava Bursátil (curvas de bonos)', 'TradingView (EE.UU.)', 'DolarApi', 'ArgentinaDatos'];
   const medios = [...new Set(((inf && inf.noticias) || []).map(n => n.fuente))];
   f.push(...(medios.length ? medios : ['Ámbito', 'Infobae', 'El Cronista']));
-  if (inf && inf.iol) f.push('Invertir Online (Noticias de Mercado y Portafolios sugeridos · Estrategia IOL)');
+  if (inf && inf.iol) f.push('Invertir Online (Noticias de Mercado e Informes especiales)');
   [...new Set(((inf && inf.x) || []).map(p => p.red === 'Telegram' ? 'Telegram (' + p.autor + ')' : 'X'))].forEach(r => f.push(r));
   if (inf && inf.editorial && inf.editorial.ia) f.push('Portada redactada con Claude (Anthropic) sobre los datos del informe');
   f.push('Resumen de Posiciones Nasini');
@@ -822,7 +849,7 @@ function fuentes_(inf) {
 }
 
 // ---------------------------------------------------------------- research de Invertir Online
-// Noticias de Mercado (diario) y Portafolios sugeridos · Estrategia IOL (mensual), tomados de las páginas públicas de research.
+// Noticias de Mercado (diario) e Informes especiales, tomados de la sección pública Reportes de IOL.
 const IOL_WEB = 'https://www.invertironline.com';
 function iolPedirWeb_(rutas) {
   const rs = UrlFetchApp.fetchAll(rutas.map(r => ({ url: IOL_WEB + r, muteHttpExceptions: true, followRedirects: true,
@@ -861,10 +888,10 @@ function iolSecciones_(cuerpo, maxPuntos, maxLargo) {
   }
   return out.filter(x => x.puntos.length);
 }
-// Ruta más reciente (por la fecha DD-MM-YYYY del final) entre las que coinciden con el patrón.
+// Ruta más reciente (por la fecha DD-MM-YYYY del final) entre los informes publicados que coinciden con el patrón.
 function iolUltima_(html, patron) {
-  const v = {}; let m; const re = new RegExp('href="(/posts/(?:reportes/)?' + patron + '-(\\d\\d)-(\\d\\d)-(\\d{4}))"', 'g');
-  while ((m = re.exec(html))) v[m[4] + '-' + m[3] + '-' + m[2]] = m[1];
+  const v = {}; let m; const re = new RegExp('(' + patron + '-(\\d\\d)-(\\d\\d)-(\\d{4}))(?![\\w-])', 'g');
+  while ((m = re.exec(html))) v[m[4] + '-' + m[3] + '-' + m[2]] = '/posts/reportes/' + m[1];
   const k = Object.keys(v).sort().pop();
   return k ? { ruta: v[k], fecha: k } : null;
 }
@@ -881,47 +908,41 @@ function iolDiario_(index) {
   if (!sec.length) return null;
   return { titulo: iolMeta_(html, 'og:title') || 'Noticias de Mercado', resumen: iolMeta_(html, 'description'), fecha: u.fecha, link: IOL_WEB + u.ruta, secciones: sec };
 }
-function iolPortafolios_(index, tenidas) {
-  const u = iolUltima_(index, 'portafolios-sugeridos-argentina-[a-z]+');
-  if (!u) return null;
-  const html = iolPedirWeb_([u.ruta])[0];
-  if (!html) return null;
-  const cuerpo = iolCuerpo_(html), sec = iolSecciones_(cuerpo, 6, 600);
-  const enfoque = [].concat(...sec.filter(s => !/rendimiento/i.test(s.titulo)).map(s => s.puntos)).filter(p => /estrategia|portafolios? de|sesgo|priori|recomend|sobrepond/i.test(p.t)).slice(0, 3);
-  const rend = (sec.find(s => /rendimiento/i.test(s.titulo)) || { puntos: [] }).puntos.slice(0, 3);
-  const contexto = sec.filter(s => !/rendimiento|^Portafolios sugeridos/i.test(s.titulo)).slice(0, 4).map(s => s.titulo);
-  const rutas = [...new Set((cuerpo.match(/href="\/posts\/(?:reportes\/)?portafolio-inversiones-[^"]+"/g) || []).map(h => h.slice(6, -1)))].slice(0, 3);
-  const pags = rutas.length ? iolPedirWeb_(rutas) : [];
-  const portafolios = rutas.map((r, i) => {
-    const h = pags[i]; if (!h) return null;
-    const c = iolCuerpo_(h), pl = iolTexto_(c);
-    const mz = pl.match(/conformada de la siguiente manera:\s*([^.]+)\./i);
-    const activos = []; let m; const re = /<h3[^>]*>([\s\S]*?)<\/h3>/g;
-    while ((m = re.exec(c))) {
-      const t = iolTexto_(m[1]).replace(/:\s*$/, ''), a = t.match(/^(.*?)\s*[-–]\s*([A-Z][A-Z0-9]{1,9})\s*\((\d+(?:[.,]\d+)?)\s*%\)/);
-      if (a) activos.push({ nombre: a[1].trim(), ticker: a[2], pct: parseFloat(a[3].replace(',', '.')), cuentas: tenidas[a[2]] || tenidas[a[2].replace(/[DC]$/, '')] || [] });
-    }
-    return { nombre: /mayor-potencial/.test(r) ? 'Mayor potencial' : /estables/.test(r) ? 'Inversiones más estables' : (iolMeta_(h, 'og:title') || 'Portafolio'),
-      mezcla: mz ? mz[1].trim() : '', activos, link: IOL_WEB + r.replace(/^\/posts\/(?!reportes\/)/, '/posts/reportes/') };
-  }).filter(p => p && p.activos.length);
-  return { titulo: iolMeta_(html, 'og:title') || 'Portafolios sugeridos', fecha: u.fecha, link: IOL_WEB + u.ruta, contexto, enfoque, rendimiento: rend, portafolios };
+// Informes especiales: las tarjetas de la sección Reportes (título, bajada y enlace), los más recientes primero.
+function iolEspeciales_(index) {
+  const vistos = {}, out = []; let m;
+  const re = /<a title="([^"]*)"[^>]*href="(\/posts\/[^"]+)"><article[\s\S]*?<span[^>]*>\s*\/\s*([^<]+)<\/span><\/h4>[\s\S]*?<div class="mb-2">([\s\S]*?)<\/div>/g;
+  while ((m = re.exec(index))) {
+    if (vistos[m[2]] || !/informes especiales/i.test(m[3])) continue;
+    vistos[m[2]] = 1;
+    const f = m[2].match(/(\d\d)-(\d\d)-(\d{4})$/);
+    out.push({ titulo: iolTexto_(m[1]), resumen: corto_(iolTexto_(m[4]), 300), fecha: f ? f[3] + '-' + f[2] + '-' + f[1] : '',
+      link: IOL_WEB + m[2].replace(/^\/posts\/(?!reportes\/)/, '/posts/reportes/') });
+  }
+  out.sort((a, b) => a.fecha < b.fecha ? 1 : -1);
+  const recientes = out.filter(x => x.fecha >= hoyK_(-21));
+  return (recientes.length ? recientes : out).slice(0, 4);
 }
-// Junta ambos con caché (diario: 1 h; portafolios: 12 h). tenidas = { TICKER: [cuentas] } para cruzar con la cartera.
+// Junta ambos con caché de 1 hora. tenidas = { TICKER: [cuentas] } para marcar los informes sobre especies en cartera.
 function iolResearch_(tenidas) {
   const C = CacheService.getScriptCache();
-  const leer = k => { try { const v = C.get(k); return v ? JSON.parse(v) : undefined; } catch (e) { return undefined; } };
-  let diario = leer('iolr_diario'), port = leer('iolr_port');
-  if (diario === undefined || port === undefined) {
+  let r = null;
+  try { const v = C.get('iolr_v2'); if (v) r = JSON.parse(v); } catch (e) { r = null; }
+  if (!r) {
     let index = '';
-    try { index = iolPedirWeb_(['/research'])[0]; } catch (e) { console.warn('IOL research: ' + e.message); }
-    if (diario === undefined) { try { diario = iolDiario_(index); } catch (e) { console.warn('IOL diario: ' + e.message); diario = null; }
-      if (diario) C.put('iolr_diario', JSON.stringify(diario), 3600); }
-    if (port === undefined) { try { port = iolPortafolios_(index, {}); } catch (e) { console.warn('IOL portafolios: ' + e.message); port = null; }
-      if (port) C.put('iolr_port', JSON.stringify(port), 43200); }
+    try { index = iolPedirWeb_(['/reportes'])[0]; } catch (e) { console.warn('IOL reportes: ' + e.message); }
+    let diario = null, especiales = [];
+    try { diario = iolDiario_(index); } catch (e) { console.warn('IOL diario: ' + e.message); }
+    try { especiales = iolEspeciales_(index); } catch (e) { console.warn('IOL especiales: ' + e.message); }
+    if (!diario && !especiales.length) return null;
+    r = { diario, especiales };
+    C.put('iolr_v2', JSON.stringify(r), 3600);
   }
-  if (port) port.portafolios.forEach(p => p.activos.forEach(a => { a.cuentas = tenidas[a.ticker] || tenidas[a.ticker.replace(/[DC]$/, '')] || []; }));
-  if (!diario && !port) return null;
-  return { diario: diario || null, estrategia: port || null };
+  r.especiales.forEach(x => {
+    const tk = (x.titulo + ' ' + x.resumen).match(/\(([A-Z][A-Z0-9.]{0,6})\)/g) || [];
+    x.cuentas = [...new Set([].concat(...tk.map(t => tenidas[t.slice(1, -1)] || [])))];
+  });
+  return r;
 }
 function tenidas_(pos) { const t = {}; pos.forEach(p => { (t[p.ticker] = t[p.ticker] || []).includes(p.cuenta) || t[p.ticker].push(p.cuenta); }); return t; }
 
