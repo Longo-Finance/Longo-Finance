@@ -26,6 +26,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Carteras')
     .addItem('Actualizar precios ahora', 'actualizarPreciosAhora')
     .addItem('Revisar alertas ahora', 'revisarAlertasAhora')
+    .addItem('Cargar resumen Nasini', 'cargarResumenNasini')
     .addSeparator()
     .addItem('Generar informe premarket', 'premarketAhora')
     .addItem('Generar informe postmarket', 'postmarketAhora')
@@ -82,7 +83,7 @@ function cfg_(ss) { return ss.getSheetByName('Config'); }
 function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.formatDate(new Date(), TZ, 'dd/MM HH:mm') + ' · ' + msg); }
 
 // ================================================================ precios
-function actualizarPrecios() { sincronizarDisparadores_(); actualizarPrecios_(false); }   // la llama el disparador
+function actualizarPrecios() { sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false); }   // la llama el disparador
 
 function enHorario_() {
   const now = new Date();
