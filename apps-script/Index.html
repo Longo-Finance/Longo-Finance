@@ -310,8 +310,11 @@ function build(){
 // EEUU/ADR: cotización en EE.UU. hoy vs. cierre del día de compra. MEP: (precio hoy ÷ MEP hoy) vs. (P. compra ÷ MEP de la compra).
 // USD: el P&L en moneda de origen ya es en dólares.
 function rentaUSD(r,c){
-  r.fc=c&&c.fecha||null;r.fcAuto=!!(c&&c.auto);r.ru=null;r.plu=null;r.costU=null;r.ruTip='';
+  r.fc=c&&c.fecha||null;r.fcAuto=!!(c&&c.auto);r.fcNota=c&&c.nota||'';r.ru=null;r.plu=null;r.costU=null;r.pcu=null;r.ruTip='';
   if(!c)return;
+  rentaUSDcalc(r,c);if(r.costU!=null&&r.qty)r.pcu=r.costU/r.qty;
+}
+function rentaUSDcalc(r,c){
   const valU=r.imp*r.fx/TC;
   if(c.metodo==='USD'){
     if(r.pl!=null){r.ru=r.plp;r.plu=r.pl;r.costU=r.pc*r.qty;r.ruTip='Activo en dólares: P&L sobre el precio promedio de compra'}
@@ -573,12 +576,15 @@ function renderAcct(a){
   }
   if(hasE)echeqMonths(D.cheques.filter(h=>h.cuenta===a&&h.estado!=='Acreditado'),'ech-'+a);
 }
-const COLS=[['tk','Especie','l'],['name','Descripción','l'],['qty','Cantidad'],['px','Precio'],['imp','Importe'],['vd','Var. día'],['pc','P. compra'],['fc','F. compra'],['pl','P&L'],['plp','P&L %'],['ru','Rend. USD'],['w','Peso']];
+const COLS=[['tk','Especie','l'],['name','Descripción','l'],['fc','F. compra'],['qty','Cantidad'],['px','Precio'],['imp','Importe'],['vd','Var. día'],['pc','P. compra'],['pl','P&L'],['plp','P&L %'],['w','Peso']];
+// En "Todo en USD", P. compra, P&L y P&L % pasan a la rentabilidad en dólares desde la fecha de compra.
+const COLS_USD={pc:['pcu','P. compra USD'],pl:['plu','P&L USD'],plp:['ru','Rend. USD']};
 function renderReport(a){
   const st=AF[a], box=document.getElementById('rep-'+a), q=st.q.trim().toLowerCase();
-  const gross=S[a].gross;
+  const gross=S[a].gross, enUSD=st.view==='USD';
   const conv=(v,r)=>st.view==='orig'?v:st.view==='ARS'?v*r.fx:v*r.fx/TC;
   const unit=r=>st.view==='orig'?(r.sec==='ARS'?'$':'US$'):st.view==='ARS'?'$':'US$';
+  const col=c=>enUSD&&COLS_USD[c[0]]?[COLS_USD[c[0]][0],COLS_USD[c[0]][1],c[2]]:c;
   let h='';
   for(const sec of ['ARS','USD']){
     const rowsSec=L[a].filter(r=>r.sec===sec);
@@ -595,15 +601,22 @@ function renderReport(a){
       const gtot=sum(rows,r=>r.imp), gpl=sum(rows.filter(r=>r.pl!=null),r=>r.pl), gcost=sum(rows.filter(r=>r.pl!=null),r=>r.pc*r.qty), gvd=sum(rows,r=>r.vdAmt);
       const cashG=['Dinero','Cauciones'].includes(g);
       const label=g==='Títulos Públicos'||g==='Obligaciones Negociables'?g+' en '+sec:g==='ECHEQs'?'ECHEQs en ARS':g;
+      const plCells=r=>enUSD
+        ?`<td class="mono" title="${esc(r.ruTip||'')}">${r.pcu==null?'—':nf(r.bond?r.pcu*100:r.pcu,r.pcu<10&&!r.bond?4:2)}</td><td class="mono ${cl(r.plu)}" title="${esc(r.ruTip||'')}">${r.plu==null?'—':nf(r.plu)}</td><td class="mono ${cl(r.ru)}" title="${esc(r.ruTip||'')}">${fPct(r.ru)}</td>`
+        :`<td class="mono">${r.pc==null?'—':nf(r.bond?r.pc*100:r.pc,2)}</td><td class="mono ${cl(r.pl)}">${r.pl==null?'—':nf(conv(r.pl,r))}</td><td class="mono ${cl(r.plp)}">${fPct(r.plp)}</td>`;
+      const plSub=enUSD
+        ?`<td></td><td class="mono ${cl(gplu)}">${gcu?nf(gplu):'—'}</td><td class="mono ${cl(gplu)}" title="${gcu?'US$ '+nf(gplu)+' sobre un costo de US$ '+nf(gcu):''}">${gcu?fPct(gplu/gcu*100):'—'}</td>`
+        :`<td></td><td class="mono ${cl(gpl)}">${gcost?nf(conv(gpl,rows[0])):'—'}</td><td class="mono ${cl(gpl)}">${gcost?fPct(gpl/gcost*100):'—'}</td>`;
       h+=`<details class="grp" ${st.closed[key]?'':'open'} data-key="${esc(key)}"><summary><span><span class="chev">▸</span>${esc(label)} <span class="hint">· ${rows.length} línea${rows.length>1?'s':''}</span></span><span class="gt ${cl(gtot)}">${unit(rows[0])} ${nf(conv(gtot,rows[0]))}</span></summary>
-      <div class="tw"><table data-key="${esc(key)}"><thead><tr>${COLS.filter(c=>!(cashG&&['vd','pc','fc','pl','plp','ru','px'].includes(c[0]))).map(c=>`<th class="${c[2]||''}" data-k="${c[0]}">${c[1]}${so&&so.k===c[0]?(so.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>
+      <div class="tw"><table data-key="${esc(key)}"><thead><tr>${COLS.filter(c=>!(cashG&&['fc','vd','pc','pl','plp','px'].includes(c[0]))).map(col).map(c=>`<th class="${c[2]||''}" data-k="${c[0]}">${c[1]}${so&&so.k===c[0]?(so.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>
       ${rows.map(r=>{const pxs=r.isE?nf(r.u,4):r.px==null?'S/C':nf(r.px,r.px<10?4:2);
         const desc=r.isE?esc(r.name)+' · acred. '+(r.acred?dmy(r.acred):'a confirmar'):esc(r.name)+(r.mov?' <span class="hint">· con movimientos</span>':'');
-        return `<tr><td class="l">${r.tk?`<span class="tk">${esc(r.tk)}</span>`:esc(r.name)}</td><td class="l desc" title="${esc(r.name)}">${r.tk?desc:''}</td>
+        const fc=r.isE?'':`<input type="date" class="fc-in${r.fcAuto?' auto':''}" data-tk="${esc(r.tk)}" value="${esc(r.fc||'')}" max="${dKey(Date.now())}" title="${esc(r.fcNota?r.fcNota+'. ':'')}Fecha de compra (se guarda en la hoja Fechas de compra)">`;
+        return `<tr><td class="l">${r.tk?`<span class="tk">${esc(r.tk)}</span>`:esc(r.name)}</td><td class="l desc" title="${esc(r.name)}">${r.tk?desc:''}</td>${cashG?'':`<td class="fc">${fc}</td>`}
         <td class="mono ${r.qty<0?'neg':''}">${nf(r.qty,r.cash?2:0)}</td>${cashG?'':`<td class="mono">${pxs}${r.fuente==='Nasini'?' <span class="hint">Nasini</span>':''}</td>`}<td class="mono ${cl(r.imp)}">${nf(conv(r.imp,r))}</td>
-        ${cashG?'':`<td class="mono ${cl(r.vd)}">${fPct(r.vd)}</td><td class="mono">${r.pc==null?'—':nf(r.bond?r.pc*100:r.pc,2)}</td><td class="fc">${r.isE?'':`<input type="date" class="fc-in${r.fcAuto?' auto':''}" data-tk="${esc(r.tk)}" value="${esc(r.fc||'')}" max="${dKey(Date.now())}" title="${r.fcAuto?'Tomada de Movimientos. ':''}Fecha de compra (se guarda en la hoja Fechas de compra)">`}</td><td class="mono ${cl(r.pl)}">${r.pl==null?'—':nf(conv(r.pl,r))}</td><td class="mono ${cl(r.plp)}">${fPct(r.plp)}</td><td class="mono ${cl(r.ru)}" title="${esc(r.ruTip||'')}">${fPct(r.ru)}</td>`}
+        ${cashG?'':`<td class="mono ${cl(r.vd)}">${fPct(r.vd)}</td>${plCells(r)}`}
         <td class="mono">${r.cash?'':(gross?(r.ars/gross*100).toFixed(1)+'%':'')}</td></tr>`}).join('')}
-      <tr class="sub"><td class="l">${esc(label)}</td><td></td><td></td>${cashG?'':'<td></td>'}<td class="mono ${cl(gtot)}">${nf(conv(gtot,rows[0]))}</td>${cashG?'':`<td class="mono ${cl(gvd)}">${gvd?nf(conv(gvd,rows[0])):''}</td><td></td><td></td><td class="mono ${cl(gpl)}">${gcost?nf(conv(gpl,rows[0])):'—'}</td><td class="mono ${cl(gpl)}">${gcost?fPct(gpl/gcost*100):'—'}</td><td class="mono ${cl(gplu)}" title="${gcu?'US$ '+nf(gplu)+' sobre un costo de US$ '+nf(gcu):''}">${gcu?fPct(gplu/gcu*100):'—'}</td>`}<td class="mono">${cashG?'':(gross?(sum(rows,r=>r.ars)/gross*100).toFixed(1)+'%':'')}</td></tr>
+      <tr class="sub"><td class="l">${esc(label)}</td><td></td>${cashG?'':'<td></td>'}<td></td>${cashG?'':'<td></td>'}<td class="mono ${cl(gtot)}">${nf(conv(gtot,rows[0]))}</td>${cashG?'':`<td class="mono ${cl(gvd)}">${gvd?nf(conv(gvd,rows[0])):''}</td>${plSub}`}<td class="mono">${cashG?'':(gross?(sum(rows,r=>r.ars)/gross*100).toFixed(1)+'%':'')}</td></tr>
       </tbody></table></div></details>`;
     }
     const s=S[a];
@@ -612,7 +625,7 @@ function renderReport(a){
   }
   const s=S[a];
   h+=`<div class="totbox big"><div><span><b>Total general</b></span><b>ARS ${nf(s.genARS)}</b></div><div><span>Total general en USD (MEP)</span><b>USD ${nf(s.genUSD)}</b></div></div>
-  <div class="note">Cantidades = Resumen de Posiciones Nasini + movimientos cargados. Precios BYMA plazo 24 horas de Invertir Online (con "Nasini" cuando la especie no operó). Var. día vs. cierre anterior. P&amp;L en moneda de origen con el precio promedio de compra. Rend. USD desde la fecha de compra: CEDEARs y acciones con ADR, con la cotización en EE.UU. (cierre del día de compra contra hoy); resto de los activos en pesos, con el precio de compra y el dólar MEP de esa fecha contra el precio y el MEP de hoy; activos en dólares, el P&amp;L en su moneda. La fecha se edita en la tabla o en la hoja "Fechas de compra" (en gris, tomada de Movimientos). Pase el cursor sobre el rendimiento para ver el cálculo. Dinero y caución según el último resumen de Nasini, más movimientos y cheques acreditados.</div>`;
+  <div class="note">Cantidades = Resumen de Posiciones Nasini + movimientos cargados. Precios BYMA plazo 24 horas de Invertir Online (con "Nasini" cuando la especie no operó). Var. día vs. cierre anterior. P&amp;L en moneda de origen con el precio promedio de compra. Con "Todo en USD", P. compra, P&amp;L y P&amp;L % pasan a la rentabilidad en dólares desde la fecha de compra: CEDEARs y acciones con ADR, con la cotización en EE.UU. (cierre del día de compra contra hoy); resto de los activos en pesos, con el precio de compra y el dólar MEP de esa fecha contra el precio y el MEP de hoy; activos en dólares, el P&amp;L en su moneda. La fecha de compra se edita en la tabla o en la hoja "Fechas de compra"; si hubo varias compras, es la fecha promedio ponderada por cantidad. Pase el cursor sobre el rendimiento para ver el cálculo. Dinero y caución según el último resumen de Nasini, más movimientos y cheques acreditados.</div>`;
   box.innerHTML=h;
   box.querySelectorAll('table[data-key] th').forEach(th=>th.onclick=()=>{const key=th.closest('table').dataset.key,k=th.dataset.k;const cur=st.sort[key];st.sort[key]=cur&&cur.k===k?{k,d:-cur.d}:{k,d:['tk','name'].includes(k)?1:-1};renderReport(a)});
   box.querySelectorAll('details.grp').forEach(d=>d.ontoggle=()=>{st.closed[d.dataset.key]=!d.open});

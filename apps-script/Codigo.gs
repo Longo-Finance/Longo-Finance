@@ -85,6 +85,7 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
   sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
+  try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
 }
 
@@ -1127,7 +1128,7 @@ function informesParaWeb_(ss) {
 // Los cierres históricos (Yahoo Finance, con Nasdaq de respaldo) y el MEP histórico (ArgentinaDatos) se guardan en las
 // propiedades del script: se piden una sola vez por especie y fecha.
 const HOJA_COMPRAS = 'Fechas de compra';
-const ENC_COMPRAS = ['Cuenta', 'Especie', 'Fecha de compra', 'Ticker EE.UU. (opcional)', 'Precio EE.UU. a la compra (opcional)', 'MEP a la compra (opcional)'];
+const ENC_COMPRAS = ['Cuenta', 'Especie', 'Fecha de compra', 'Ticker EE.UU. (opcional)', 'Precio EE.UU. a la compra (opcional)', 'MEP a la compra (opcional)', 'Nota'];
 const ADR_LOCAL = { GGAL: 'GGAL', YPFD: 'YPF', PAMP: 'PAM', BMA: 'BMA', SUPV: 'SUPV', TGSU2: 'TGS', CEPU: 'CEPU', IRSA: 'IRS', LOMA: 'LOMA',
   BBAR: 'BBAR', TECO2: 'TEO', EDN: 'EDN', CRES: 'CRESY', VIST: 'VIST', BIOX: 'BIOX' };
 const CEDEAR_US = { BRKB: 'BRK-B', DISN: 'DIS', 'BA.C': 'BAC' };   // CEDEARs cuyo ticker en EE.UU. es distinto
@@ -1161,10 +1162,10 @@ function comprasMovimientos_(ss) {
 function leerCompras_(ss) {
   const sh = ss.getSheetByName(HOJA_COMPRAS), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
-  sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach((r, i) => {
+  sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().forEach((r, i) => {
     const k = String(r[0]).trim() + '|' + String(r[1]).trim().toUpperCase();
     if (!r[0] || !r[1] || out[k]) return;
-    out[k] = { fecha: fechaK_(r[2]), us: String(r[3] || '').trim().toUpperCase(), usCompra: Number(r[4]) || null, mepCompra: Number(r[5]) || null, fila: i + 2 };
+    out[k] = { fecha: fechaK_(r[2]), us: String(r[3] || '').trim().toUpperCase(), usCompra: Number(r[4]) || null, mepCompra: Number(r[5]) || null, nota: String(r[6] || '').trim(), fila: i + 2 };
   });
   return out;
 }
@@ -1177,9 +1178,9 @@ function sincronizarFechasCompra_(ss) {
     const k = String(r[0]) + '|' + String(r[2]).trim().toUpperCase();
     if (ya[k]) return;
     ya[k] = {};
-    nuevas.push([String(r[0]), String(r[2]).trim(), mov[k] ? new Date(mov[k] + 'T12:00:00-03:00') : '', '', '', '']);
+    nuevas.push([String(r[0]), String(r[2]).trim(), mov[k] ? new Date(mov[k] + 'T12:00:00-03:00') : '', '', '', '', mov[k] ? 'Tomada de Movimientos' : '']);
   });
-  if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas);
+  if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 7).setValues(nuevas);
   return nuevas.length;
 }
 // La llama la página al cambiar una fecha. fecha: 'yyyy-mm-dd' o '' para borrarla. Devuelve los datos de esa tenencia.
@@ -1189,8 +1190,9 @@ function guardarFechaCompra(cuenta, especie, fecha) {
   if (fecha && (fecha > hoyK_() || fecha < '2000-01-01')) throw new Error('La fecha de compra no es válida.');
   const ss = SpreadsheetApp.getActive(), sh = hojaCompras_(ss), ya = leerCompras_(ss)[cuenta + '|' + especie];
   const valor = fecha ? new Date(fecha + 'T12:00:00-03:00') : '';
-  if (ya) sh.getRange(ya.fila, 3).setValue(valor);
-  else sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setValues([[cuenta, especie, valor]]);
+  const nota = 'Cargada desde la página el ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
+  if (ya) { sh.getRange(ya.fila, 3).setValue(valor); sh.getRange(ya.fila, 7).setValue(nota); }
+  else sh.getRange(sh.getLastRow() + 1, 1, 1, 7).setValues([[cuenta, especie, valor, '', '', '', nota]]);
   SpreadsheetApp.flush();
   const X = ss.getSheetByName('Posiciones');
   const lines = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 6).getValues()
@@ -1214,7 +1216,7 @@ function comprasWeb_(ss, lines) {
     const k = l.cuenta + '|' + String(l.ticker).trim().toUpperCase();
     if (out[k]) return;
     const h = hoja[k] || {}, fecha = h.fecha || mov[k] || '';
-    out[k] = Object.assign({ fecha, auto: !h.fecha && !!mov[k] }, metodoUSD_(l, h.us));
+    out[k] = Object.assign({ fecha, auto: !h.fecha && !!mov[k], nota: h.fecha ? h.nota || '' : mov[k] ? 'Tomada de Movimientos' : '' }, metodoUSD_(l, h.us));
     if (h.usCompra) out[k].usCompra = h.usCompra;
     if (h.mepCompra) out[k].mepCompra = h.mepCompra;
   });
