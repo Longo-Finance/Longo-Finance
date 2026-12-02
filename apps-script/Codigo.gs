@@ -797,7 +797,7 @@ function datosEditorial_(inf) {
     titulares: (inf.noticias || []).map(n => ({ seccion: n.seccion, fuente: n.fuente, titulo: n.titulo, resumen: n.resumen })),
     x: (inf.x || []).map(p => ({ cuenta: p.usuario, texto: p.texto })),
     researchIOL: inf.iol ? { noticiasDeMercado: inf.iol.diario ? inf.iol.diario.resumen : null,
-      informesEspeciales: (inf.iol.especiales || []).map(e => e.titulo + ': ' + corto_(e.resumen, 200)) } : null,
+      reportesIOL: (inf.iol.especiales || []).map(e => e.categoria + ' · ' + e.titulo + ': ' + corto_(e.resumen, 200)) } : null,
   };
 }
 // Riesgo país, Merval y MEP de las últimas ruedas registradas (más antigua primero), para los gráficos de tendencia.
@@ -899,7 +899,7 @@ function fuentes_(inf) {
   const f = [iolConfigurado_() ? 'BYMA vía Invertir Online' : 'BYMA vía Rava Bursátil', 'Rava Bursátil (curvas de bonos)', 'TradingView (EE.UU.)', 'DolarApi', 'ArgentinaDatos'];
   const medios = [...new Set(((inf && inf.noticias) || []).map(n => n.fuente))];
   f.push(...(medios.length ? medios : ['Ámbito', 'Infobae', 'El Cronista']));
-  if (inf && inf.iol) f.push('Invertir Online (Noticias de Mercado e Informes especiales)');
+  if (inf && inf.iol) f.push('Invertir Online (Noticias de Mercado, Alternativas de inversión Argentina e Informes especiales)');
   [...new Set(((inf && inf.x) || []).map(p => p.red === 'Telegram' ? 'Telegram (' + p.autor + ')' : 'X'))].forEach(r => f.push(r));
   if (inf && inf.editorial && inf.editorial.ia) f.push('Portada redactada con Claude (Anthropic) sobre los datos del informe');
   f.push('Resumen de Posiciones Nasini');
@@ -907,14 +907,14 @@ function fuentes_(inf) {
 }
 
 // ---------------------------------------------------------------- research de Invertir Online
-// Noticias de Mercado (diario) e Informes especiales, tomados de la sección pública Reportes de IOL.
+// Noticias de Mercado (diario), Alternativas de inversión Argentina e Informes especiales, de la sección pública Reportes de IOL.
 const IOL_WEB = 'https://www.invertironline.com';
 function iolPedirWeb_(rutas) {
   const rs = UrlFetchApp.fetchAll(rutas.map(r => ({ url: IOL_WEB + r, muteHttpExceptions: true, followRedirects: true,
     headers: { 'User-Agent': 'Mozilla/5.0 (LongoFinance)', Accept: 'text/html' } })));
   return rs.map(r => r.getResponseCode() === 200 ? r.getContentText() : '');
 }
-function iolTexto_(s) { return plano_(String(s || '').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))).replace(/\s+([,.;:)%])/g, '$1').replace(/\(\s+/g, '('); }
+function iolTexto_(s) { return plano_(String(s || '').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))).replace(/\s+([,.;:)%?!])/g, '$1').replace(/\(\s+/g, '('); }
 function iolMeta_(html, prop) {
   const m = html.match(new RegExp('<meta (?:name|property)="' + prop + '" content="([^"]*)"'));
   return m ? iolTexto_(m[1]).replace(/\s*\|\s*IOL invertironline\s*$/, '') : '';
@@ -954,7 +954,8 @@ function iolUltima_(html, patron) {
   return k ? { ruta: v[k], fecha: k } : null;
 }
 function iolDiario_(index) {
-  let u = iolUltima_(index, 'rdm-noticiasdemercado');
+  const ult = iolArchivo_(index).filter(x => /^rdm-noticiasdemercado-/.test(x.uid)).sort((a, b) => a.fecha < b.fecha ? 1 : -1)[0];
+  let u = ult ? { ruta: '/posts/reportes/' + ult.uid, fecha: ult.fecha } : iolUltima_(index, 'rdm-noticiasdemercado');
   if (!u) {   // sin índice: se prueba con hoy y los días anteriores
     for (let d = 0; d < 5 && !u; d++) { const f = hoyK_(-d), r = '/posts/reportes/rdm-noticiasdemercado-' + f.slice(8) + '-' + f.slice(5, 7) + '-' + f.slice(0, 4);
       if (iolPedirWeb_([r])[0]) u = { ruta: r, fecha: f }; }
@@ -966,39 +967,61 @@ function iolDiario_(index) {
   if (!sec.length) return null;
   return { titulo: iolMeta_(html, 'og:title') || 'Noticias de Mercado', resumen: iolMeta_(html, 'description'), fecha: u.fecha, link: IOL_WEB + u.ruta, secciones: sec };
 }
-// Informes especiales: las tarjetas de la sección Reportes (título, bajada y enlace), los más recientes primero.
-function iolEspeciales_(index) {
-  const vistos = {}, out = []; let m;
-  const re = /<a title="([^"]*)"[^>]*href="(\/posts\/[^"]+)"><article[\s\S]*?<span[^>]*>\s*\/\s*([^<]+)<\/span><\/h4>[\s\S]*?<div class="mb-2">([\s\S]*?)<\/div>/g;
+// Últimos reportes publicados en la sección Reportes (la lista "Buscar Reportes" viene embebida en la página):
+// identificador, fecha, título, bajada y categoría de cada uno.
+const IOL_CATEGORIAS = { 'alternativas-de-inversion-argentina': 'Alternativas de inversión Argentina', 'informes-especiales': 'Informes especiales' };
+function iolArchivo_(index) {
+  const t = index.replace(/\\"/g, '"'), i = t.indexOf('"items":{"results":[');
+  if (i < 0) return [];
+  const sin = x => x ? x.replace(/\\u0026/g, '&').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : '';
+  const pos = [], re = /\{"id":"[^"]+","uid":"([^"]+)","url":null,"type":"post"/g; let m;
+  re.lastIndex = i;
+  while ((m = re.exec(t))) pos.push([m.index, m[1]]);
+  return pos.map(([a, uid], k) => {
+    const it = t.slice(a, k + 1 < pos.length ? pos[k + 1][0] : a + 300000);
+    const g = r => { const x = it.match(r); return x ? sin(x[1]) : ''; };
+    return { uid, fecha: g(/"first_publication_date":"(\d{4}-\d\d-\d\d)/),
+      titulo: g(/"title":\[\{"type":"heading\d","text":"((?:[^"\\]|\\.)*)"/).trim(),
+      resumen: g(/"excerpt":\[\{"type":"paragraph","text":"((?:[^"\\]|\\.)*)"/).trim(),
+      categoria: g(/"category":\{"id":"[^"]+","type":"categoria"[^}]*?"slug":"([^"]+)"/) };
+  });
+}
+// Alternativas de inversión Argentina e Informes especiales recientes (de la lista y de las tarjetas destacadas).
+function iolReportes_(index) {
+  const out = [], vistos = {};
+  const add = (uid, fecha, titulo, resumen, cat) => {
+    if (vistos[uid] || !IOL_CATEGORIAS[cat] || !titulo) return;
+    vistos[uid] = 1;
+    out.push({ titulo: iolTexto_(titulo), resumen: corto_(iolTexto_(resumen), 300), fecha, categoria: IOL_CATEGORIAS[cat], link: IOL_WEB + '/posts/reportes/' + uid });
+  };
+  iolArchivo_(index).forEach(x => add(x.uid, x.fecha, x.titulo, x.resumen, x.categoria));
+  let m; const re = /<a title="([^"]*)"[^>]*href="\/posts\/(?:reportes\/)?([^"]+)"><article[\s\S]*?<span[^>]*>\s*\/\s*([^<]+)<\/span><\/h4>[\s\S]*?<div class="mb-2">([\s\S]*?)<\/div>/g;
   while ((m = re.exec(index))) {
-    if (vistos[m[2]] || !/informes especiales/i.test(m[3])) continue;
-    vistos[m[2]] = 1;
-    const f = m[2].match(/(\d\d)-(\d\d)-(\d{4})$/);
-    out.push({ titulo: iolTexto_(m[1]), resumen: corto_(iolTexto_(m[4]), 300), fecha: f ? f[3] + '-' + f[2] + '-' + f[1] : '',
-      link: IOL_WEB + m[2].replace(/^\/posts\/(?!reportes\/)/, '/posts/reportes/') });
+    const f = m[2].match(/(\d\d)-(\d\d)-(\d{4})$/), cat = iolTexto_(m[3]).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '-');
+    add(m[2], f ? f[3] + '-' + f[2] + '-' + f[1] : '', m[1], m[4], cat);
   }
   out.sort((a, b) => a.fecha < b.fecha ? 1 : -1);
   const recientes = out.filter(x => x.fecha >= hoyK_(-21));
-  return (recientes.length ? recientes : out).slice(0, 4);
+  return (recientes.length ? recientes : out).slice(0, 8);
 }
 // Junta ambos con caché de 1 hora. tenidas = { TICKER: [cuentas] } para marcar los informes sobre especies en cartera.
 function iolResearch_(tenidas) {
   const C = CacheService.getScriptCache();
   let r = null;
-  try { const v = C.get('iolr_v2'); if (v) r = JSON.parse(v); } catch (e) { r = null; }
+  try { const v = C.get('iolr_v3'); if (v) r = JSON.parse(v); } catch (e) { r = null; }
   if (!r) {
     let index = '';
     try { index = iolPedirWeb_(['/reportes'])[0]; } catch (e) { console.warn('IOL reportes: ' + e.message); }
     let diario = null, especiales = [];
     try { diario = iolDiario_(index); } catch (e) { console.warn('IOL diario: ' + e.message); }
-    try { especiales = iolEspeciales_(index); } catch (e) { console.warn('IOL especiales: ' + e.message); }
+    try { especiales = iolReportes_(index); } catch (e) { console.warn('IOL reportes: ' + e.message); }
     if (!diario && !especiales.length) return null;
     r = { diario, especiales };
-    C.put('iolr_v2', JSON.stringify(r), 3600);
+    C.put('iolr_v3', JSON.stringify(r), 3600);
   }
   r.especiales.forEach(x => {
-    const tk = (x.titulo + ' ' + x.resumen).match(/\(([A-Z][A-Z0-9.]{0,6})\)/g) || [];
-    x.cuentas = [...new Set([].concat(...tk.map(t => tenidas[t.slice(1, -1)] || [])))];
+    const tk = (x.titulo + ' ' + x.resumen).match(/\b[A-Z][A-Z0-9]{1,6}\b/g) || [];
+    x.cuentas = [...new Set([].concat(...tk.map(t => tenidas[t] || [])))];
   });
   return r;
 }
