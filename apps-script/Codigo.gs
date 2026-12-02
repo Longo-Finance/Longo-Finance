@@ -83,7 +83,10 @@ function cfg_(ss) { return ss.getSheetByName('Config'); }
 function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.formatDate(new Date(), TZ, 'dd/MM HH:mm') + ' · ' + msg); }
 
 // ================================================================ precios
-function actualizarPrecios() { sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false); }   // la llama el disparador
+function actualizarPrecios() {   // la llama el disparador
+  sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
+  try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
+}
 
 function enHorario_() {
   const now = new Date();
@@ -1114,6 +1117,217 @@ function informesParaWeb_(ss) {
   return out;
 }
 
+// ================================================================ fecha de compra y rentabilidad en USD
+// Hoja "Fechas de compra" (una fila por cuenta y especie): la fecha se carga en la planilla o desde la página.
+// Rentabilidad en USD de cada tenencia:
+// - CEDEARs y acciones argentinas con ADR: cotización en EE.UU. de hoy contra el cierre en EE.UU. del día de compra.
+// - Resto de los activos en pesos (acciones sin ADR, bonos y letras en pesos): precio de compra ÷ MEP de la fecha de
+//   compra contra precio de hoy ÷ MEP de hoy.
+// - Activos en dólares: el P&L en su moneda ya es en USD.
+// Los cierres históricos (Yahoo Finance, con Nasdaq de respaldo) y el MEP histórico (ArgentinaDatos) se guardan en las
+// propiedades del script: se piden una sola vez por especie y fecha.
+const HOJA_COMPRAS = 'Fechas de compra';
+const ENC_COMPRAS = ['Cuenta', 'Especie', 'Fecha de compra', 'Ticker EE.UU. (opcional)', 'Precio EE.UU. a la compra (opcional)', 'MEP a la compra (opcional)'];
+const ADR_LOCAL = { GGAL: 'GGAL', YPFD: 'YPF', PAMP: 'PAM', BMA: 'BMA', SUPV: 'SUPV', TGSU2: 'TGS', CEPU: 'CEPU', IRSA: 'IRS', LOMA: 'LOMA',
+  BBAR: 'BBAR', TECO2: 'TEO', EDN: 'EDN', CRES: 'CRESY', VIST: 'VIST', BIOX: 'BIOX' };
+const CEDEAR_US = { BRKB: 'BRK-B', DISN: 'DIS', 'BA.C': 'BAC' };   // CEDEARs cuyo ticker en EE.UU. es distinto
+
+function hojaCompras_(ss) {
+  const sh = hoja_(ss, HOJA_COMPRAS, ENC_COMPRAS);
+  sh.getRange('C:C').setNumberFormat('dd/mm/yyyy');
+  return sh;
+}
+function fechaK_(v) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+  const s = String(v || '').trim();
+  let m = s.match(/^(\d{4})-(\d\d)-(\d\d)$/); if (m) return s;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return '';
+}
+// Primera compra en Movimientos de las especies que la cuenta no tenía en el último resumen de Nasini.
+function comprasMovimientos_(ss) {
+  const M = ss.getSheetByName('Movimientos'), X = ss.getSheetByName('Posiciones'), out = {};
+  if (!M || M.getLastRow() < 2) return out;
+  const nasini = {};
+  X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 8).getValues().forEach(r => { if (r[2]) nasini[String(r[0]) + '|' + String(r[2]).trim()] = Number(r[7]) || 0; });
+  M.getRange(2, 1, M.getLastRow() - 1, 4).getValues().forEach(m => {
+    const k = String(m[1]).trim() + '|' + String(m[2]).trim().toUpperCase(), f = fechaK_(m[0]);
+    if (m[3] !== 'Compra' || !f || nasini[k]) return;
+    if (!out[k] || f < out[k]) out[k] = f;
+  });
+  return out;
+}
+// Lee la hoja: { 'cuenta|especie': { fecha, us, usCompra, mepCompra, fila } }
+function leerCompras_(ss) {
+  const sh = ss.getSheetByName(HOJA_COMPRAS), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach((r, i) => {
+    const k = String(r[0]).trim() + '|' + String(r[1]).trim().toUpperCase();
+    if (!r[0] || !r[1] || out[k]) return;
+    out[k] = { fecha: fechaK_(r[2]), us: String(r[3] || '').trim().toUpperCase(), usCompra: Number(r[4]) || null, mepCompra: Number(r[5]) || null, fila: i + 2 };
+  });
+  return out;
+}
+// Agrega a la hoja las tenencias que todavía no tienen fila (con la fecha de Movimientos si la hay). No pisa nada.
+function sincronizarFechasCompra_(ss) {
+  const X = ss.getSheetByName('Posiciones');
+  const pos = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 10).getValues().filter(r => r[2] && Number(r[9]) && CLASES_PRECIO.includes(r[4]));
+  const sh = hojaCompras_(ss), ya = leerCompras_(ss), mov = comprasMovimientos_(ss), nuevas = [];
+  pos.forEach(r => {
+    const k = String(r[0]) + '|' + String(r[2]).trim().toUpperCase();
+    if (ya[k]) return;
+    ya[k] = {};
+    nuevas.push([String(r[0]), String(r[2]).trim(), mov[k] ? new Date(mov[k] + 'T12:00:00-03:00') : '', '', '', '']);
+  });
+  if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas);
+  return nuevas.length;
+}
+// La llama la página al cambiar una fecha. fecha: 'yyyy-mm-dd' o '' para borrarla. Devuelve los datos de esa tenencia.
+function guardarFechaCompra(cuenta, especie, fecha) {
+  cuenta = String(cuenta || '').trim(); especie = String(especie || '').trim().toUpperCase(); fecha = fechaK_(fecha);
+  if (!cuenta || !especie) throw new Error('Falta la cuenta o la especie.');
+  if (fecha && (fecha > hoyK_() || fecha < '2000-01-01')) throw new Error('La fecha de compra no es válida.');
+  const ss = SpreadsheetApp.getActive(), sh = hojaCompras_(ss), ya = leerCompras_(ss)[cuenta + '|' + especie];
+  const valor = fecha ? new Date(fecha + 'T12:00:00-03:00') : '';
+  if (ya) sh.getRange(ya.fila, 3).setValue(valor);
+  else sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setValues([[cuenta, especie, valor]]);
+  SpreadsheetApp.flush();
+  const X = ss.getSheetByName('Posiciones');
+  const lines = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 6).getValues()
+    .filter(r => String(r[0]) === cuenta && String(r[2]).trim().toUpperCase() === especie)
+    .map(r => ({ cuenta, ticker: String(r[2]).trim(), clase: r[4], moneda: r[5] }));
+  return comprasWeb_(ss, lines)[cuenta + '|' + especie] || { fecha };
+}
+
+// Método y referencia en EE.UU. de cada tenencia.
+function metodoUSD_(l, usManual) {
+  const t = String(l.ticker).trim().toUpperCase();
+  if (l.moneda === 'USD') return { metodo: 'USD' };
+  if (l.clase === 'CEDEARs') return { metodo: 'EEUU', us: usManual || CEDEAR_US[t] || t };
+  if (l.clase === 'Acciones' && (usManual || ADR_LOCAL[t])) return { metodo: 'ADR', us: usManual || ADR_LOCAL[t] };
+  return { metodo: 'MEP' };
+}
+// Todo lo que necesita la página para la fecha de compra y la rentabilidad en USD.
+function comprasWeb_(ss, lines) {
+  const hoja = leerCompras_(ss), mov = comprasMovimientos_(ss), out = {};
+  lines.filter(l => CLASES_PRECIO.includes(l.clase)).forEach(l => {
+    const k = l.cuenta + '|' + String(l.ticker).trim().toUpperCase();
+    if (out[k]) return;
+    const h = hoja[k] || {}, fecha = h.fecha || mov[k] || '';
+    out[k] = Object.assign({ fecha, auto: !h.fecha && !!mov[k] }, metodoUSD_(l, h.us));
+    if (h.usCompra) out[k].usCompra = h.usCompra;
+    if (h.mepCompra) out[k].mepCompra = h.mepCompra;
+  });
+  const v = Object.values(out);
+  try {
+    // Cierres en EE.UU. del día de compra
+    const pedir = v.filter(x => (x.metodo === 'EEUU' || x.metodo === 'ADR') && x.fecha && !x.usCompra).map(x => [x.us, x.fecha]);
+    const hist = cierresEEUU_(pedir);
+    v.forEach(x => { if ((x.metodo === 'EEUU' || x.metodo === 'ADR') && x.fecha && !x.usCompra) x.usCompra = hist[x.us + '|' + x.fecha] || null; });
+  } catch (e) { console.warn('Cierres históricos EE.UU.: ' + e.message); }
+  try {
+    // Cotización actual en EE.UU.
+    const hoy = preciosEEUU_([...new Set(v.filter(x => x.us).map(x => x.us))]);
+    v.forEach(x => { if (x.us) x.usHoy = hoy[x.us] || null; });
+  } catch (e) { console.warn('Precios EE.UU.: ' + e.message); }
+  try {
+    // MEP del día de compra
+    const mep = mepHistorico_(v.filter(x => x.metodo === 'MEP' && x.fecha && !x.mepCompra).map(x => x.fecha));
+    v.forEach(x => { if (x.metodo === 'MEP' && x.fecha && !x.mepCompra) x.mepCompra = mep[x.fecha] || null; });
+  } catch (e) { console.warn('MEP histórico: ' + e.message); }
+  return out;
+}
+
+// Último precio en EE.UU. (TradingView; si no responde, Yahoo). Se guarda 10 minutos.
+function preciosEEUU_(syms) {
+  if (!syms.length) return {};
+  const cache = CacheService.getScriptCache(), out = {}, faltan = [];
+  const c = cache.getAll(syms.map(s => 'usHoy|' + s));
+  syms.forEach(s => { const x = c['usHoy|' + s]; if (x) out[s] = Number(x); else faltan.push(s); });
+  if (!faltan.length) return out;
+  const tv = tvEEUU_(faltan.map(s => s.replace('-', '.')));
+  faltan.forEach(s => { const x = tv[s.replace('-', '.')]; if (x && x.close > 0) out[s] = x.close; });
+  const sinTv = faltan.filter(s => !out[s]);
+  if (sinTv.length) {
+    const res = UrlFetchApp.fetchAll(sinTv.map(s => ({ url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(s) + '?range=5d&interval=1d',
+      muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } })));
+    res.forEach((r, i) => { try { const p = JSON.parse(r.getContentText()).chart.result[0].meta.regularMarketPrice; if (p > 0) out[sinTv[i]] = p; } catch (e) {} });
+  }
+  const guardar = {};
+  faltan.forEach(s => { if (out[s]) guardar['usHoy|' + s] = String(out[s]); });
+  if (Object.keys(guardar).length) cache.putAll(guardar, 600);
+  return out;
+}
+
+// Cierre en EE.UU. de cada [símbolo, 'yyyy-mm-dd'] (o el último hábil anterior). { 'SYM|fecha': cierre }
+function cierresEEUU_(pares) {
+  const P = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache(), out = {}, faltan = [];
+  [...new Set(pares.map(p => p[0] + '|' + p[1]))].forEach(k => {
+    const g = P.getProperty('usc|' + k);
+    if (g) out[k] = Number(g);
+    else if (!cache.get('usc-x|' + k)) faltan.push(k.split('|'));
+  });
+  if (!faltan.length) return out;
+  const seg = f => Math.floor(Date.parse(f + 'T00:00:00Z') / 1000);
+  const elegir = (filas, f) => { let best = null; filas.forEach(([d, c]) => { if (d <= f && c > 0 && (!best || d > best[0])) best = [d, c]; }); return best ? best[1] : null; };
+  // 1) Yahoo Finance
+  const yh = UrlFetchApp.fetchAll(faltan.map(([s, f]) => ({
+    url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(s) + '?period1=' + (seg(f) - 10 * 86400) + '&period2=' + (seg(f) + 86400) + '&interval=1d',
+    muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } })));
+  const sinDato = [];
+  yh.forEach((r, i) => {
+    const [s, f] = faltan[i];
+    let c = null;
+    try {
+      const x = JSON.parse(r.getContentText()).chart.result[0], q = x.indicators.quote[0].close;
+      c = elegir((x.timestamp || []).map((t, j) => [Utilities.formatDate(new Date(t * 1000), 'America/New_York', 'yyyy-MM-dd'), q[j]]), f);
+    } catch (e) {}
+    if (c) out[s + '|' + f] = c; else sinDato.push([s, f]);
+  });
+  // 2) Nasdaq, de respaldo (acciones y ETF)
+  if (sinDato.length) {
+    const fmt = (f, d) => Utilities.formatDate(new Date(Date.parse(f + 'T12:00:00Z') + d * 86400000), 'UTC', 'yyyy-MM-dd');
+    const reqs = [];
+    sinDato.forEach(([s, f]) => ['stocks', 'etf'].forEach(ac => reqs.push({ s, f,
+      url: 'https://api.nasdaq.com/api/quote/' + encodeURIComponent(s.replace('-', '.')) + '/historical?assetclass=' + ac + '&fromdate=' + fmt(f, -10) + '&todate=' + fmt(f, 0) + '&limit=30',
+      muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } })));
+    UrlFetchApp.fetchAll(reqs.map(({ url, muteHttpExceptions, headers }) => ({ url, muteHttpExceptions, headers }))).forEach((r, i) => {
+      const { s, f } = reqs[i], k = s + '|' + f;
+      if (out[k]) return;
+      try {
+        const rows = JSON.parse(r.getContentText()).data.tradesTable.rows || [];
+        const c = elegir(rows.map(x => { const m = String(x.date).match(/(\d\d)\/(\d\d)\/(\d{4})/); return [m ? m[3] + '-' + m[1] + '-' + m[2] : '', parseFloat(String(x.close).replace(/[$,]/g, ''))]; }), f);
+        if (c) out[k] = c;
+      } catch (e) {}
+    });
+  }
+  faltan.forEach(([s, f]) => {
+    const k = s + '|' + f;
+    if (out[k]) { if (f < hoyK_(-1)) { try { P.setProperty('usc|' + k, String(out[k])); } catch (e) {} } }   // el cierre de ayer u hoy puede no ser definitivo
+    else cache.put('usc-x|' + k, '1', 3600);   // sin dato: se reintenta en una hora
+  });
+  return out;
+}
+
+// Dólar MEP (venta, ArgentinaDatos) de cada fecha, o del último día hábil anterior. { 'yyyy-mm-dd': mep }
+function mepHistorico_(fechas) {
+  const P = PropertiesService.getScriptProperties(), out = {}, faltan = [];
+  [...new Set(fechas)].forEach(f => { const g = P.getProperty('mep|' + f); if (g) out[f] = Number(g); else faltan.push(f); });
+  if (!faltan.length) return out;
+  const cache = CacheService.getScriptCache();
+  if (cache.get('mep-x')) return out;
+  let serie;
+  try { serie = fetchJson_('https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa'); }
+  catch (e) { cache.put('mep-x', '1', 1800); return out; }
+  const pts = serie.map(x => [String(x.fecha).slice(0, 10), Number(x.venta) || Number(x.compra) || 0]).filter(x => x[1] > 0).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  faltan.forEach(f => {
+    let v = null;
+    for (const [d, m] of pts) { if (d > f) break; v = m; }
+    if (v) { out[f] = v; if (f < pts[pts.length - 1][0]) { try { P.setProperty('mep|' + f, String(v)); } catch (e) {} } }
+  });
+  return out;
+}
+
 // ================================================================ página web
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
@@ -1161,5 +1375,6 @@ function getData() {
       estado: String(C.getRange(CFG.estado).getValue()), diasProx: Number(C.getRange(CFG.diasProx).getValue()) || 30, ahora: Date.now() },
     lines, cuentas, cheques, alertas, movimientos, informes: informesParaWeb_(ss),
     aforos: aforos_(ss), bonos: bonosWeb_(lines), caucion: caucionWeb_(),
+    compras: (() => { try { return comprasWeb_(ss, lines); } catch (e) { console.warn('Rentabilidad en USD: ' + e.message); return {}; } })(),
   };
 }
