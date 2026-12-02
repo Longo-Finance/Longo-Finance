@@ -1230,7 +1230,7 @@ function comprasWeb_(ss, lines) {
   try {
     // Cotización actual en EE.UU.
     const hoy = preciosEEUU_([...new Set(v.filter(x => x.us).map(x => x.us))]);
-    v.forEach(x => { if (x.us) x.usHoy = hoy[x.us] || null; });
+    v.forEach(x => { if (x.us && hoy[x.us]) { x.usHoy = hoy[x.us].p; x.usVar = hoy[x.us].chg; } });
   } catch (e) { console.warn('Precios EE.UU.: ' + e.message); }
   try {
     // MEP del día de compra
@@ -1240,23 +1240,25 @@ function comprasWeb_(ss, lines) {
   return out;
 }
 
-// Último precio en EE.UU. (TradingView; si no responde, Yahoo). Se guarda 10 minutos.
+// Último precio en EE.UU. y variación del día en % (TradingView; si no responde, Yahoo). Se guarda 10 minutos.
+// { SYM: { p, chg } }
 function preciosEEUU_(syms) {
   if (!syms.length) return {};
   const cache = CacheService.getScriptCache(), out = {}, faltan = [];
-  const c = cache.getAll(syms.map(s => 'usHoy|' + s));
-  syms.forEach(s => { const x = c['usHoy|' + s]; if (x) out[s] = Number(x); else faltan.push(s); });
+  const c = cache.getAll(syms.map(s => 'usHoy2|' + s));
+  syms.forEach(s => { const x = c['usHoy2|' + s]; if (x) out[s] = JSON.parse(x); else faltan.push(s); });
   if (!faltan.length) return out;
   const tv = tvEEUU_(faltan.map(s => s.replace('-', '.')));
-  faltan.forEach(s => { const x = tv[s.replace('-', '.')]; if (x && x.close > 0) out[s] = x.close; });
+  faltan.forEach(s => { const x = tv[s.replace('-', '.')]; if (x && x.close > 0) out[s] = { p: x.close, chg: typeof x.change === 'number' ? x.change : null }; });
   const sinTv = faltan.filter(s => !out[s]);
   if (sinTv.length) {
     const res = UrlFetchApp.fetchAll(sinTv.map(s => ({ url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(s) + '?range=5d&interval=1d',
       muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } })));
-    res.forEach((r, i) => { try { const p = JSON.parse(r.getContentText()).chart.result[0].meta.regularMarketPrice; if (p > 0) out[sinTv[i]] = p; } catch (e) {} });
+    res.forEach((r, i) => { try { const m = JSON.parse(r.getContentText()).chart.result[0].meta, p = m.regularMarketPrice, a = m.previousClose || m.chartPreviousClose;
+      if (p > 0) out[sinTv[i]] = { p, chg: a > 0 ? (p / a - 1) * 100 : null }; } catch (e) {} });
   }
   const guardar = {};
-  faltan.forEach(s => { if (out[s]) guardar['usHoy|' + s] = String(out[s]); });
+  faltan.forEach(s => { if (out[s]) guardar['usHoy2|' + s] = JSON.stringify(out[s]); });
   if (Object.keys(guardar).length) cache.putAll(guardar, 600);
   return out;
 }
