@@ -18,6 +18,7 @@ function cargarResumenNasini() { SpreadsheetApp.getUi().alert(cargarNasini_(true
 function cargarNasiniPendiente_() {
   try {
     const P = PropertiesService.getScriptProperties();
+    if (P.getProperty('FECHAS_CHEQUES') !== '1') corregirFechasCheques_();
     if (P.getProperty('CARGA_NASINI') === CARGA_NASINI.version) return;
     cargarNasini_(false);
   } catch (e) { try { estado_(SpreadsheetApp.getActive(), 'Error al cargar el resumen Nasini: ' + e.message); } catch (x) {} }
@@ -61,7 +62,8 @@ function cargarNasini_(forzar) {
     const borrar = [];
     if (Q.getLastRow() > 1) {
       const q = Q.getRange(2, 1, Q.getLastRow() - 1, 9).getValues();
-      const parse = s => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+      const zona = ss.getSpreadsheetTimeZone();   // fecha a medianoche en la zona de la planilla (la usa HOY())
+      const parse = s => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/); return m ? Utilities.parseDate(m[3] + '-' + m[2] + '-' + m[1], zona, 'yyyy-MM-dd') : null; };
       q.forEach((r, i) => {
         const lista = C.cheques[String(r[0])];
         if (!lista || !r[2]) return;
@@ -92,4 +94,21 @@ function respaldarHoja_(ss, nombre, destino) {
   const h = ss.insertSheet(destino, ss.getNumSheets());
   if (v.length) h.getRange(1, 1, v.length, v[0].length).setValues(v);
   h.hideSheet();
+}
+
+// Corrige las fechas de acreditación que la carga del 30/11 guardó con hora (medianoche de Buenos Aires vista desde la
+// zona de la planilla: quedaban como 19:00 del día anterior). Las deja a medianoche del día correcto. Corre una vez.
+function corregirFechasCheques_() {
+  const ss = SpreadsheetApp.getActive(), Q = ss.getSheetByName('Cheques'), zona = ss.getSpreadsheetTimeZone();
+  if (Q && Q.getLastRow() > 1) {
+    const r = Q.getRange(2, 7, Q.getLastRow() - 1, 1), v = r.getValues();
+    let n = 0;
+    v.forEach(x => {
+      const d = x[0];
+      if (!(d instanceof Date) || Utilities.formatDate(d, zona, 'HH:mm') === '00:00') return;
+      x[0] = Utilities.parseDate(Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), zona, 'yyyy-MM-dd'); n++;
+    });
+    if (n) r.setValues(v);
+  }
+  PropertiesService.getScriptProperties().setProperty('FECHAS_CHEQUES', '1');
 }
