@@ -464,13 +464,13 @@ function tipoBono(r){
 }
 function aforoCuenta(a){
   const AFO=D.aforos||{}, m={};
-  L[a].filter(r=>!r.cash).forEach(r=>{
-    const k=r.isE?'ECHEQ':r.tk;
-    const x=m[k]=m[k]||{tk:k,name:r.isE?'Cheques electrónicos':r.name,g:r.g,sec:r.sec,clase:r.clase,ars:0,n:0,tp:r.g==='Títulos Públicos'||r.clase==='Letras',r};
+  L[a].filter(r=>!r.cash&&!r.isE).forEach(r=>{   // los ECHEQ no se consideran para el aforo
+    const k=r.tk;
+    const x=m[k]=m[k]||{tk:k,name:r.name,g:r.g,sec:r.sec,clase:r.clase,ars:0,n:0,tp:r.g==='Títulos Públicos'||r.clase==='Letras',r};
     x.ars+=r.ars||0;x.n++;
   });
-  const hoy=Date.now(), rows=Object.values(m).filter(x=>x.ars>0).map(x=>{
-    const af=x.tk==='ECHEQ'?0:(AFO[x.tk]!=null?AFO[x.tk]:0);
+  const hoy=Date.now(), todos=Object.values(m).filter(x=>x.ars>0).map(x=>{
+    const af=AFO[x.tk]!=null?AFO[x.tk]:0;
     const o=Object.assign(x,{af,comp:x.ars*af/100});
     if(x.tp){const b=(D.bonos||{})[x.tk];o.tipo=tipoBono(x.r);
       if(b&&b.vto){const vt=Date.parse(b.vto+'T12:00:00-03:00'),dias=Math.max(0,Math.round((vt-hoy)/864e5));
@@ -478,9 +478,11 @@ function aforoCuenta(a){
       else{const mm=String(x.name).match(/\b(20[2-6]\d)\b/)||String(x.name).match(/\d{1,2}[\/.]\d{1,2}[\/.](\d{2})\b/);if(mm)o.anio=+(mm[1].length===2?'20'+mm[1]:mm[1])}}
     return o}).sort((p,q)=>q.ars-p.ars);
   const c=CTA[a], dARS=Math.max(0,-(c.efARS||0)), dUSD=Math.max(0,-(c.efUSD||0)), deuda=dARS+dUSD*TC;
+  // Solo entran al aforo los activos de la lista; los que no figuran (0%) se informan aparte y no bajan el promedio.
+  const rows=todos.filter(x=>x.af>0), excl=todos.filter(x=>x.af===0);
   const valor=sum(rows,x=>x.ars), comp=sum(rows,x=>x.comp), tp=rows.filter(x=>x.tp), tpv=sum(tp,x=>x.ars);
   const conT=tp.filter(x=>x.tir!=null), cau=D.caucion&&D.caucion.tna;
-  return{rows,valor,comp,deuda,dARS,dUSD,uso:comp?deuda/comp*100:(deuda?Infinity:0),margen:comp-deuda,tp,tpv,
+  return{rows,excl,valor,comp,deuda,dARS,dUSD,uso:comp?deuda/comp*100:(deuda?Infinity:0),margen:comp-deuda,tp,tpv,
     tir:sum(conT,x=>x.tir*x.ars)/(sum(conT,x=>x.ars)||1),pend:sum(conT,x=>x.pendArs),
     devMes:sum(conT.filter(x=>x.tipo==='Tasa fija'||x.tipo==='TAMAR'),x=>x.ars*x.tem/100),
     costoMes:cau?dARS*(Math.pow(1+cau/36500,365/12)-1):null}
@@ -488,7 +490,7 @@ function aforoCuenta(a){
 function usoCls(u){return u>=100?'neg':u>=95?'neu':'pos'}
 function aforoHTML(a){
   const f=aforoCuenta(a);if(!f.rows.length)return'';
-  const st=usoCls(f.uso), cero=f.rows.filter(x=>x.af===0), cau=D.caucion;
+  const st=usoCls(f.uso), cero=f.excl, cau=D.caucion;
   const h=Math.max(200,f.rows.length*22+60);
   let out=`<div class="sec-h"><h3>Aforo de caución</h3><span class="tc">Circular N°3572 · garantía computable = valor × aforo</span></div>
   <div class="kpis">
@@ -499,7 +501,7 @@ function aforoHTML(a){
   </div>
   <div class="card"><div class="ct">Valor de mercado y parte que computa como garantía<span class="hint">Azul: computa · gris: recorte del aforo</span></div>
     <div class="chart" style="height:${h}px"><canvas id="af-${a}"></canvas></div>
-    ${cero.length?`<div class="note">No están en la lista y no computan: ${cero.map(x=>esc(x.tk)+' ('+fA(x.ars)+(x.tk==='ECHEQ'?', '+x.n+' cheques':'')+')').join(', ')}.</div>`:''}</div>`;
+    ${cero.length?`<div class="note">Fuera del cálculo porque no figuran en la lista de la circular: ${cero.map(x=>esc(x.tk)+' ('+fA(x.ars)+')').join(', ')}.</div>`:''}</div>`;
   if(f.tp.length){
     out+=`<div class="kpis">
       ${kpi('Títulos públicos',fA(f.tpv),nf(f.valor?f.tpv/f.valor*100:0,0)+'% de los activos')}
