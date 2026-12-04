@@ -27,6 +27,7 @@ function onOpen() {
     .addItem('Actualizar precios ahora', 'actualizarPreciosAhora')
     .addItem('Revisar alertas ahora', 'revisarAlertasAhora')
     .addItem('Cargar resumen Nasini', 'cargarResumenNasini')
+    .addItem('Actualizar pagos de bonos (renta y amortización)', 'pagosBonosAhora')
     .addSeparator()
     .addItem('Generar informe premarket', 'premarketAhora')
     .addItem('Generar informe postmarket', 'postmarketAhora')
@@ -87,6 +88,7 @@ function actualizarPrecios() {   // la llama el disparador
   sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
+  try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
 }
 
 function enHorario_() {
@@ -1141,6 +1143,112 @@ function informesParaWeb_(ss) {
   return out;
 }
 
+// ================================================================ pagos de bonos (renta y amortización cobradas)
+// Los precios de BYMA bajan cuando un bono paga renta o amortiza; sin sumar lo cobrado, el P&L de la tenencia da peor
+// de lo que fue. Hoja "Pagos de bonos": un pago por fila, cada 100 nominales, en la moneda de pago.
+// - Todos los días se lee el flujo de fondos de Rava de cada bono y ON en cartera y se guarda el cronograma próximo;
+//   cuando la fecha de un pago queda atrás, se registra en la hoja ("Cronograma de Rava").
+// - La primera vez que se ve un bono, los pagos ya hechos se estiman hacia atrás con el mismo cronograma (período,
+//   renta y valor residual) desde la fecha de compra más antigua o la del resumen de Nasini ("Estimado ..."). No se
+//   estiman los bonos ajustados por CER o tipo de cambio: esos pagos se cargan a mano.
+// - Las filas se pueden corregir o agregar a mano; el proceso no pisa nada.
+// La página suma a cada tenencia los pagos posteriores a su fecha de compra (o a la del resumen de Nasini si no la tiene).
+const HOJA_PAGOS = 'Pagos de bonos';
+const ENC_PAGOS = ['Especie', 'Fecha de pago', 'Renta c/100 VN', 'Amortización c/100 VN', 'Moneda', 'Origen'];
+function hojaPagos_(ss) { const sh = hoja_(ss, HOJA_PAGOS, ENC_PAGOS); sh.getRange('B:B').setNumberFormat('dd/mm/yyyy'); return sh; }
+function numAr_(x) { const v = parseFloat(String(x || '').replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : 0; }
+function fechaAr_(d) { const m = String(d).match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
+// Flujo de fondos de la ficha de Rava: { moneda: 'ARS'|'USD'|'', ajustable, residual, flujos: [{ fecha, renta, amort, saldo }] }.
+function ravaFlujo_(html) {
+  const i = html.indexOf('id="p2-flujo"');
+  if (i < 0) return null;
+  const seg = html.slice(i, html.indexOf('</section>', i));
+  const nota = ((seg.match(/p2-flujo-nota">([^<]*)</) || [])[1] || '').trim();
+  const res = seg.match(/Valor residual<\/span><span class="p2-ret-val">([\d.,]+)%/);
+  const flujos = []; let m;
+  const re = /<tr>\s*<td>(\d\d\/\d\d\/\d{4})<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td><strong>[^<]*<\/strong><\/td>(?:\s*<td>([^<]*)<\/td>)?/g;
+  while ((m = re.exec(seg))) flujos.push({ fecha: fechaAr_(m[1]), renta: numAr_(m[2]), amort: numAr_(m[3]), saldo: m[4] != null ? numAr_(m[4]) : null });
+  return { moneda: /en d[oó]lares/i.test(nota) ? 'USD' : /en pesos/i.test(nota) ? 'ARS' : '', ajustable: /CER|tipo de cambio/i.test(nota),
+    residual: res ? numAr_(res[1]) : (flujos[0] && flujos[0].saldo != null ? flujos[0].saldo + flujos[0].amort : null), flujos };
+}
+function sumarMeses_(k, n, dia) {
+  const y = +k.slice(0, 4), mo = +k.slice(5, 7) - 1 + n, d = new Date(Date.UTC(y, mo, 1));
+  const ult = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(dia, ult));
+  return d.toISOString().slice(0, 10);
+}
+function mesesEntre_(a, b) { return Math.round(((+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)) + (+b.slice(8) - +a.slice(8)) / 30)); }
+// Pagos anteriores al primero del cronograma, estimados hacia atrás hasta `desde`.
+function estimarPagos_(f, desde) {
+  const fl = f.flujos, out = [];
+  if (f.ajustable || fl.length < 2) return out;
+  const per = mesesEntre_(fl[0].fecha, fl[1].fecha);
+  if (per < 1 || per > 12) return out;
+  const dia = +fl[0].fecha.slice(8), limite = desde > hoyK_(-730) ? desde : hoyK_(-730);
+  let resid = f.residual != null ? f.residual : 100, falta = f.residual != null ? Math.max(0, 100 - f.residual) : 0;
+  const base = resid, a0 = fl[0].amort, r0 = fl[0].renta;
+  for (let k = 1; k <= 8; k++) {
+    const fecha = sumarMeses_(fl[0].fecha, -per * k, dia);
+    if (fecha < limite) break;
+    if (fecha > hoyK_()) continue;
+    if (falta > 0.001 && !(a0 > 0)) break;   // amortizó antes pero el cronograma no dice cuánto
+    const am = Math.min(a0 > 0 ? a0 : 0, falta);
+    resid += am; falta -= am;
+    out.push({ fecha, renta: base ? Math.round(r0 * resid / base * 10000) / 10000 : r0, amort: Math.round(am * 10000) / 10000 });
+  }
+  return out;
+}
+// Lee la hoja: { ESPECIE: [{ fecha, renta, amort, moneda, origen }] }
+function leerPagos_(ss) {
+  const sh = ss.getSheetByName(HOJA_PAGOS), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(r => {
+    const t = String(r[0]).trim().toUpperCase(), f = fechaK_(r[1]);
+    if (!t || !f) return;
+    (out[t] = out[t] || []).push({ fecha: f, renta: Number(r[2]) || 0, amort: Number(r[3]) || 0, moneda: String(r[4] || '').trim().toUpperCase(), origen: String(r[5] || '').trim() });
+  });
+  return out;
+}
+const DIAS_K = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
+// Una vez por día (o forzado desde el menú). Devuelve un mensaje.
+function actualizarPagosBonos_(ss, forzar) {
+  const P = PropertiesService.getScriptProperties(), hoy = hoyK_();
+  if (!forzar && P.getProperty('pagos_dia') === hoy) return '';
+  P.setProperty('pagos_dia', hoy);
+  const X = ss.getSheetByName('Posiciones');
+  const filas = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 10).getValues().filter(r => r[2] && Number(r[9]) && CLASES_BONO.includes(r[4]));
+  if (!filas.length) return 'Sin bonos en cartera.';
+  const compras = leerCompras_(ss), resumen = fechaK_(cfg_(ss).getRange(CFG.tenencias).getValue()) || hoyK_(-180);
+  const desde = {};
+  filas.forEach(r => { const t = String(r[2]).trim().toUpperCase(), c = compras[String(r[0]) + '|' + t], f = (c && c.fecha) || resumen;
+    if (!desde[t] || f < desde[t]) desde[t] = f; });
+  const tickers = Object.keys(desde), ya = leerPagos_(ss), nuevas = [];
+  const existe = (t, f) => (ya[t] || []).some(x => DIAS_K(x.fecha, f) <= 5);
+  const agregar = (t, x, moneda, origen) => { if (existe(t, x.fecha)) return; (ya[t] = ya[t] || []).push(x);
+    nuevas.push([t, new Date(x.fecha + 'T12:00:00-03:00'), x.renta, x.amort, moneda, origen]); };
+  const resp = UrlFetchApp.fetchAll(tickers.map(t => ({ url: 'https://www.rava.com/perfil/' + encodeURIComponent(t), muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } })));
+  let leidos = 0;
+  tickers.forEach((t, i) => {
+    let f = null;
+    try { if (resp[i].getResponseCode() === 200) f = ravaFlujo_(resp[i].getContentText()); } catch (e) { f = null; }
+    let prev = null; try { prev = JSON.parse(P.getProperty('flujo_' + t) || 'null'); } catch (e) { prev = null; }
+    if (prev) prev.f.forEach(x => { if (x[0] <= hoy) agregar(t, { fecha: x[0], renta: x[1], amort: x[2] }, prev.m, 'Cronograma de Rava'); });
+    if (!f || !f.flujos.length) return;
+    leidos++;
+    if (!prev) estimarPagos_(f, desde[t]).forEach(x => agregar(t, x, f.moneda, 'Estimado con el cronograma de Rava (verificar)'));
+    P.setProperty('flujo_' + t, JSON.stringify({ m: f.moneda, f: f.flujos.filter(x => x.fecha > hoy).slice(0, 3).map(x => [x.fecha, x.renta, x.amort]) }));
+  });
+  if (nuevas.length) { const sh = hojaPagos_(ss); sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas); }
+  return 'Pagos de bonos: ' + leidos + ' de ' + tickers.length + ' cronogramas leídos en Rava' + (nuevas.length ? ', ' + nuevas.length + ' pagos nuevos registrados' : '') + '.';
+}
+function pagosBonosAhora() { SpreadsheetApp.getUi().alert(actualizarPagosBonos_(SpreadsheetApp.getActive(), true)); }
+// Para la página: pagos por especie y la fecha del resumen de Nasini (inicio por defecto).
+function pagosWeb_(ss) {
+  const p = leerPagos_(ss), out = {};
+  Object.keys(p).forEach(t => { out[t] = p[t].map(x => [x.fecha, x.renta, x.amort, x.moneda, x.origen]); });
+  return { pagos: out, desdeNasini: fechaK_(cfg_(ss).getRange(CFG.tenencias).getValue()) || null };
+}
+
 // ================================================================ fecha de compra y rentabilidad en USD
 // Hoja "Fechas de compra" (una fila por cuenta y especie): la fecha se carga en la planilla o desde la página.
 // Rentabilidad en USD de cada tenencia:
@@ -1403,5 +1511,6 @@ function getData() {
     lines, cuentas, cheques, alertas, movimientos, informes: informesParaWeb_(ss),
     aforos: aforos_(ss), bonos: bonosWeb_(lines), caucion: caucionWeb_(),
     compras: (() => { try { return comprasWeb_(ss, lines); } catch (e) { console.warn('Rentabilidad en USD: ' + e.message); return {}; } })(),
+    pagos: (() => { try { return pagosWeb_(ss); } catch (e) { console.warn('Pagos de bonos: ' + e.message); return null; } })(),
   };
 }

@@ -287,7 +287,9 @@ function build(){
         vd:x.varPct!=null&&x.fuente==='Rava'?x.varPct*100:null, vdAmt:prev!=null?(u-prev)*x.cantidad:0, fuente:x.fuente,
         pl:pc!=null&&u!=null?(u-pc)*x.cantidad:null, plp:pc&&u!=null?(u/pc-1)*100:null, bond:['Bonos','ONs','Letras'].includes(x.clase),
         mov:x.cantNasini!=null&&x.cantidad!==x.cantNasini};
+      cobrados(r,a);
       rentaUSD(r,(D.compras||{})[a+'|'+String(x.ticker).trim().toUpperCase()]);
+      if(r.cobTip)r.ruTip=(r.ruTip?r.ruTip+'. ':'')+r.cobTip;
       out.push(r);
     });
     D.cheques.filter(h=>h.cuenta===a&&h.estado!=='Acreditado').forEach(h=>{
@@ -306,6 +308,22 @@ function build(){
       caucARS:c.caucARS,caucUSD:c.caucUSD,
       pluTot:sum(rows.filter(r=>r.plu!=null),r=>r.plu),costUTot:sum(rows.filter(r=>r.plu!=null),r=>r.costU),nRu:rows.filter(r=>r.plu!=null).length,nPl:nc.filter(r=>!r.isE).length};
   });
+}
+// Renta y amortización cobradas desde la compra (hoja "Pagos de bonos"): se suman al P&L de bonos y ONs, porque el precio
+// de BYMA baja cuando el bono paga. Desde: fecha de compra o, si no está cargada, la del resumen de Nasini.
+function cobrados(r,a){
+  Object.assign(r,{cob:0,cobTot:0,cobTip:''});
+  const P=D.pagos;if(!P||!r.bond||r.u==null)return;
+  const tk=String(r.tk).trim().toUpperCase(), lista=(P.pagos||{})[tk]||[];if(!lista.length)return;
+  const c=(D.compras||{})[a+'|'+tk], desde=(c&&c.fecha)||P.desdeNasini, hoy=dKey(Date.now());if(!desde)return;
+  const usados=lista.filter(p=>p[0]>desde&&p[0]<=hoy).sort((x,y)=>x[0]<y[0]?-1:1);if(!usados.length)return;
+  const mon=m=>m||(r.sec==='ARS'&&r.px>2000?'USD':r.sec), fx=m=>m===r.sec?1:m==='USD'?TC:1/TC;
+  r.cob=sum(usados,p=>(p[1]+p[2])/100*fx(mon(p[3])));r.cobTot=r.cob*r.qty;
+  const sim=r.sec==='ARS'?'$ ':'US$ ';
+  r.cobTip='Incluye lo cobrado desde el '+dmyK(desde)+(c&&c.fecha?' (compra)':' (resumen Nasini; cargue la fecha de compra si fue antes)')+': '
+    +usados.map(p=>dmyK(p[0])+' '+(p[1]?'renta '+nf(p[1],4).replace(/,?0+$/,'')+' ':'')+(p[2]?'amort. '+nf(p[2],4).replace(/,?0+$/,'')+' ':'')+'c/100 VN'+(mon(p[3])!==r.sec?' en '+mon(p[3]):'')+(/^Estimado/.test(p[4])?' (estimado)':'')).join('; ')
+    +'. Total cobrado: '+sim+nf(r.cobTot)+'.';
+  if(r.pl!=null){r.pl+=r.cobTot;r.plp=r.pc?((r.u+r.cob)/r.pc-1)*100:null}
 }
 // Análisis en USD de una tenencia (vista "Todo en USD"). c: datos del servidor (fecha de compra, método y cotizaciones).
 // EEUU/ADR: precio, variación y P. compra = cotización en EE.UU. (hoy y cierre del día de compra).
@@ -329,7 +347,7 @@ function rentaUSD(r,c){
     if(!r.fc)r.ruTip='Cargue la fecha de compra para calcularla con el MEP de ese día';
     else if(r.pc==null)r.ruTip='Falta el precio de compra';
     else if(!c.mepCompra)r.ruTip='Sin dólar MEP al '+dmyK(r.fc);
-    else{r.pcU=(r.bond?r.pc*100:r.pc)/c.mepCompra;r.costU=r.pc*r.qty/c.mepCompra;r.plu=valU-r.costU;r.ru=r.costU?(valU/r.costU-1)*100:null;
+    else{r.pcU=(r.bond?r.pc*100:r.pc)/c.mepCompra;r.costU=r.pc*r.qty/c.mepCompra;const cobU=(r.cobTot||0)*r.fx/TC;r.plu=valU+cobU-r.costU;r.ru=r.costU?((valU+cobU)/r.costU-1)*100:null;
       r.ruTip='P. compra $ '+nf(r.bond?r.pc*100:r.pc)+' ÷ MEP '+nf(c.mepCompra)+' ('+dmyK(r.fc)+') → precio hoy $ '+nf(r.px)+' ÷ MEP '+nf(TC)}
   }
   if(r.vdU!=null&&r.vdU>-100)r.vdAmtU=valU*r.vdU/(100+r.vdU);
@@ -610,7 +628,7 @@ function renderReport(a){
       const label=g==='Títulos Públicos'||g==='Obligaciones Negociables'?g+' en '+sec:g==='ECHEQs'?'ECHEQs en ARS':g;
       const plCells=r=>enUSD
         ?`<td class="mono" title="${esc(r.ruTip||'')}">${r.pcU==null?'—':nf(r.pcU,r.pcU<10?4:2)}</td><td class="mono ${cl(r.plu)}" title="${esc(r.ruTip||'')}">${r.plu==null?'—':nf(r.plu)}</td><td class="mono ${cl(r.ru)}" title="${esc(r.ruTip||'')}">${fPct(r.ru)}</td>`
-        :`<td class="mono">${r.pc==null?'—':nf(r.bond?r.pc*100:r.pc,2)}</td><td class="mono ${cl(r.pl)}">${r.pl==null?'—':nf(conv(r.pl,r))}</td><td class="mono ${cl(r.plp)}">${fPct(r.plp)}</td>`;
+        :`<td class="mono">${r.pc==null?'—':nf(r.bond?r.pc*100:r.pc,2)}</td><td class="mono ${cl(r.pl)}" title="${esc(r.cobTip||'')}">${r.pl==null?'—':nf(conv(r.pl,r))}</td><td class="mono ${cl(r.plp)}" title="${esc(r.cobTip||'')}">${fPct(r.plp)}${r.cobTot?'<sup class="hint">*</sup>':''}</td>`;
       const plSub=enUSD
         ?`<td></td><td class="mono ${cl(gplu)}">${gcu?nf(gplu):'—'}</td><td class="mono ${cl(gplu)}" title="${gcu?'US$ '+nf(gplu)+' sobre un costo de US$ '+nf(gcu):''}">${gcu?fPct(gplu/gcu*100):'—'}</td>`
         :`<td></td><td class="mono ${cl(gpl)}">${gcost?nf(conv(gpl,rows[0])):'—'}</td><td class="mono ${cl(gpl)}">${gcost?fPct(gpl/gcost*100):'—'}</td>`;
@@ -632,7 +650,7 @@ function renderReport(a){
   }
   const s=S[a];
   h+=`<div class="totbox big"><div><span><b>Total general</b></span><b>ARS ${nf(s.genARS)}</b></div><div><span>Total general en USD (MEP)</span><b>USD ${nf(s.genUSD)}</b></div></div>
-  <div class="note">Cantidades = Resumen de Posiciones Nasini + movimientos cargados. Precios BYMA plazo 24 horas de Invertir Online (con "Nasini" cuando la especie no operó). Var. día vs. cierre anterior. P&amp;L en moneda de origen con el precio promedio de compra. Con "Todo en USD" todo el análisis pasa a dólares desde la fecha de compra: CEDEARs y acciones con ADR, con la cotización en EE.UU. (precio, variación del día y cierre del día de compra); resto de los activos en pesos, con el precio de BYMA dividido por el dólar MEP (el de hoy y el de la fecha de compra); activos en dólares, en su moneda. El importe en USD es el valor en pesos al MEP del día. La fecha de compra se edita en la tabla o en la hoja "Fechas de compra"; si hubo varias compras, es la de la primera. Pase el cursor sobre el rendimiento para ver el cálculo. Dinero y caución según el último resumen de Nasini, más movimientos y cheques acreditados.</div>`;
+  <div class="note">Cantidades = Resumen de Posiciones Nasini + movimientos cargados. Precios BYMA plazo 24 horas de Invertir Online (con "Nasini" cuando la especie no operó). Var. día vs. cierre anterior. P&amp;L en moneda de origen con el precio promedio de compra. Con "Todo en USD" todo el análisis pasa a dólares desde la fecha de compra: CEDEARs y acciones con ADR, con la cotización en EE.UU. (precio, variación del día y cierre del día de compra); resto de los activos en pesos, con el precio de BYMA dividido por el dólar MEP (el de hoy y el de la fecha de compra); activos en dólares, en su moneda. El importe en USD es el valor en pesos al MEP del día. La fecha de compra se edita en la tabla o en la hoja "Fechas de compra"; si hubo varias compras, es la de la primera. Pase el cursor sobre el rendimiento para ver el cálculo. * En bonos y ONs, el P&amp;L incluye la renta y la amortización cobradas desde la fecha de compra (o desde el resumen de Nasini), según la hoja "Pagos de bonos"; pase el cursor para ver el detalle. Dinero y caución según el último resumen de Nasini, más movimientos y cheques acreditados.</div>`;
   box.innerHTML=h;
   box.querySelectorAll('table[data-key] th').forEach(th=>th.onclick=()=>{const key=th.closest('table').dataset.key,k=th.dataset.k;const cur=st.sort[key];st.sort[key]=cur&&cur.k===k?{k,d:-cur.d}:{k,d:['tk','name'].includes(k)?1:-1};renderReport(a)});
   box.querySelectorAll('details.grp').forEach(d=>d.ontoggle=()=>{st.closed[d.dataset.key]=!d.open});
