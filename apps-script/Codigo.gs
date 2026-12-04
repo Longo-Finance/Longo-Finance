@@ -876,7 +876,7 @@ function posiciones_(ss) {
 function porEspecie_(pos) {
   const m = {};
   pos.forEach(p => { const x = m[p.ticker] = m[p.ticker] || { ticker: p.ticker, nombre: p.nombre, clase: p.clase, moneda: p.moneda, precio: p.precio, var: p.var, fuente: p.fuente, valor: 0, varHoy: 0, cuentas: [] };
-    x.valor += p.valor; x.varHoy += p.varHoy; if (!x.cuentas.includes(p.cuenta)) x.cuentas.push(p.cuenta); });
+    x.valor += p.valor; x.varHoy += p.varHoy; if (p.cupon) x.cupon = (x.cupon || 0) + p.cupon; if (!x.cuentas.includes(p.cuenta)) x.cuentas.push(p.cuenta); });
   return Object.values(m);
 }
 function claves_(pos) {
@@ -1029,6 +1029,24 @@ function iolResearch_(tenidas) {
 }
 function tenidas_(pos) { const t = {}; pos.forEach(p => { (t[p.ticker] = t[p.ticker] || []).includes(p.cuenta) || t[p.ticker].push(p.cuenta); }); return t; }
 
+// Pago de un bono que explica la baja de su precio en una ventana (para los informes). l: tenencia con ticker, clase,
+// moneda, cantidad, div y precio (cada 100 VN); varPct: variación del precio en la ventana. Cuenta el pago solo si su
+// fecha está entre d0 y d1 y el precio bajó al menos la mitad de lo pagado (corte de cupón o amortización en esa ventana).
+// Devuelve { ars, p100, pagos } o null.
+function cobroEnVentana_(pagos, l, varPct, d0, d1, mep) {
+  if (!CLASES_BONO.includes(l.clase) || !l.precio || varPct == null) return null;
+  const lista = (pagos[String(l.ticker).trim().toUpperCase()] || []).filter(x => x.fecha > d0 && x.fecha <= d1);
+  if (!lista.length) return null;
+  const usdLinea = l.moneda === 'USD';
+  const conv = x => { const m = x.moneda || (!usdLinea && l.precio > 2000 ? 'USD' : usdLinea ? 'USD' : 'ARS');
+    return m === 'USD' && !usdLinea ? mep : m === 'ARS' && usdLinea ? 1 / mep : 1; };
+  const p100 = lista.reduce((t, x) => t + (x.renta + x.amort) * conv(x), 0);
+  const ant = l.precio / (1 + varPct / 100);
+  if (!(p100 > 0) || !(varPct < -50 * p100 / ant)) return null;
+  return { p100, ars: p100 * (Number(l.cantidad) || 0) / (l.div || 1) * (usdLinea ? mep : 1), pagos: lista.map(x => x.fecha) };
+}
+function sumarDias_(k, n) { return new Date(Date.parse(k + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
+
 // ---------------------------------------------------------------- premarket
 function armarPremarket_(ss) {
   const pos = posiciones_(ss), esp = porEspecie_(pos), ced = cedearsUS_(pos);
@@ -1056,12 +1074,22 @@ function armarPremarket_(ss) {
 
 // ---------------------------------------------------------------- postmarket
 function armarPostmarket_(ss) {
-  const pos = posiciones_(ss), esp = porEspecie_(pos), ced = cedearsUS_(pos);
+  const pos = posiciones_(ss), ced = cedearsUS_(pos);
+  // Renta y amortización: el día del corte el precio baja por lo pagado; se suma al resultado del día.
+  const pagos = (() => { try { return leerPagos_(ss); } catch (e) { return {}; } })(), mepP = Number(cfg_(ss).getRange(CFG.mepUsado).getValue()) || 1;
+  const cobCta = {};
+  pos.forEach(p => { const c = cobroEnVentana_(pagos, p, p.var, hoyK_(-4), hoyK_(7), mepP);
+    if (c) { p.cupon = c.ars; p.varHoy += c.ars; cobCta[p.cuenta] = (cobCta[p.cuenta] || 0) + c.ars; } });
+  const esp = porEspecie_(pos);
   const us = tvEEUU_([...new Set(ced.concat(ADRS))]);
   const rava = ravaArg_(), bonosRef = ravaBonos_(), mac = macro_(), car = cartera_(ss);
+  const ajustar = (x, c) => { if (!c) return; const prev = x.cartera - x.varHoy; x.varHoy += c; x.cupones = c; x.varPct = prev ? x.varHoy / prev * 100 : x.varPct; };
+  car.cuentas.forEach(x => ajustar(x, cobCta[x.cuenta]));
+  ajustar(car.total, Object.keys(cobCta).reduce((t, k) => t + cobCta[k], 0));
   const m = n => mac.find(x => x.nombre === n) || {};
   const conVar = esp.filter(e => e.fuente === 'Rava' && e.var != null && CLASES_PRECIO.includes(e.clase));
-  const contrib = conVar.map(e => ({ ticker: e.ticker, nombre: e.nombre, clase: e.clase, var: e.var, aporte: e.varHoy, valor: e.valor, cuentas: e.cuentas }));
+  const contrib = conVar.map(e => ({ ticker: e.ticker, nombre: e.nombre, clase: e.clase, var: e.var, aporte: e.varHoy, valor: e.valor, cuentas: e.cuentas,
+    cupon: e.cupon || null, varTotal: e.cupon && e.valor ? e.var + e.cupon / (e.valor - (e.varHoy - e.cupon)) * 100 : null }));
   const suben = contrib.filter(x => x.aporte > 0).sort((a, b) => b.aporte - a.aporte).slice(0, 6);
   const bajan = contrib.filter(x => x.aporte < 0).sort((a, b) => a.aporte - b.aporte).slice(0, 6);
   const curvas = curvas_(bonosRef);
@@ -1100,19 +1128,23 @@ function armarSemanal_(ss) {
   const usaNasini = !ini || ini === fin;
   const base = t => usaNasini ? null : ini.precios[t];
   const ult = t => fin && fin.precios[t] != null ? fin.precios[t] : null;
+  const pagosS = (() => { try { return leerPagos_(ss); } catch (e) { return {}; } })();
   const filas = pos.filter(p => CLASES_PRECIO.includes(p.clase)).map(p => {
     const p1 = ult(p.ticker) != null ? ult(p.ticker) : p.precio, p0 = base(p.ticker) != null ? base(p.ticker) : p.precioNasini;
     const k = p.cantidad / p.div * (p.moneda === 'USD' ? mep : 1);
-    return Object.assign({}, p, { p0, p1, aporte: p0 && p1 ? (p1 - p0) * k : 0, v0: p0 ? p0 * k : 0, v1: p1 ? p1 * k : 0, varSem: p0 && p1 ? (p1 / p0 - 1) * 100 : null });
+    const vs = p0 && p1 ? (p1 / p0 - 1) * 100 : null;
+    const cob = vs != null ? cobroEnVentana_(pagosS, Object.assign({}, p, { precio: p1 }), vs, sumarDias_(usaNasini ? (fechaK_(cfg_(ss).getRange(CFG.tenencias).getValue()) || corte) : ini.fecha, -4), sumarDias_(corte, 7), mep) : null;
+    return Object.assign({}, p, { p0, p1, aporte: (p0 && p1 ? (p1 - p0) * k : 0) + (cob ? cob.ars : 0), cupon: cob ? cob.ars : 0, v0: p0 ? p0 * k : 0, v1: p1 ? p1 * k : 0,
+      varSem: vs, varTotal: cob && p0 ? vs + cob.p100 / p0 * 100 : null });
   });
   const cuentas = ['11200', '11710', '11750', '11054', '11287', '11587'].map(cta => {
     const f = filas.filter(x => x.cuenta === cta), v0 = f.reduce((s, x) => s + x.v0, 0), ap = f.reduce((s, x) => s + x.aporte, 0);
     const c = cartera_(ss).cuentas.find(x => x.cuenta === cta) || {};
-    return { cuenta: cta, nombre: c.nombre, aporte: ap, pct: v0 ? ap / v0 * 100 : null, capital: c.capital, cartera: c.cartera };
+    return { cuenta: cta, nombre: c.nombre, aporte: ap, cupones: f.reduce((s, x) => s + (x.cupon || 0), 0), pct: v0 ? ap / v0 * 100 : null, capital: c.capital, cartera: c.cartera };
   });
   const esp = {};
-  filas.forEach(x => { const e = esp[x.ticker] = esp[x.ticker] || { ticker: x.ticker, nombre: x.nombre, clase: x.clase, varSem: x.varSem, aporte: 0, cuentas: [] };
-    e.aporte += x.aporte; if (!e.cuentas.includes(x.cuenta)) e.cuentas.push(x.cuenta); });
+  filas.forEach(x => { const e = esp[x.ticker] = esp[x.ticker] || { ticker: x.ticker, nombre: x.nombre, clase: x.clase, varSem: x.varSem, varTotal: x.varTotal, aporte: 0, cupon: 0, cuentas: [] };
+    e.aporte += x.aporte; e.cupon += x.cupon || 0; if (!e.cuentas.includes(x.cuenta)) e.cuentas.push(x.cuenta); });
   const lista = Object.values(esp);
   const totAp = cuentas.reduce((s, c) => s + c.aporte, 0), totV0 = filas.reduce((s, x) => s + x.v0, 0);
   const ced = cedearsUS_(pos), us = tvEEUU_([...new Set(ced.concat(ADRS))]);
@@ -1121,7 +1153,7 @@ function armarSemanal_(ss) {
   return {
     tipo: 'semanal', fecha: hoyK_(), generado: Date.now(),
     periodo: { desde: usaNasini ? 'Resumen Nasini ' + cfg_(ss).getRange(CFG.tenencias).getDisplayValue() : ini.fecha, hasta: corte, baseNasini: usaNasini },
-    total: { aporte: totAp, pct: totV0 ? totAp / totV0 * 100 : null, aporteUSD: totAp / mep, capital: cartera_(ss).total.capital, mep },
+    total: { aporte: totAp, pct: totV0 ? totAp / totV0 * 100 : null, aporteUSD: totAp / mep, cupones: cuentas.reduce((s, c) => s + c.cupones, 0), capital: cartera_(ss).total.capital, mep },
     cuentas, suman: lista.filter(x => x.aporte > 0).sort((a, b) => b.aporte - a.aporte).slice(0, 5), restan: lista.filter(x => x.aporte < 0).sort((a, b) => a.aporte - b.aporte).slice(0, 5),
     mercado: { inicio: ini && !usaNasini ? { riesgo: ini.riesgo, merval: ini.merval, mep: ini.mep, spx: ini.spx } : null, fin: fin ? { riesgo: fin.riesgo, merval: fin.merval, mep: fin.mep, spx: fin.spx } : null, serie },
     macro: macro_(),
