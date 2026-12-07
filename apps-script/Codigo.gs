@@ -1,7 +1,8 @@
 /**
  * Carteras en vivo — Google Apps Script
  *
- * - actualizarPrecios(): cada 15 min, lunes a viernes 10:30–18:15 (hora Argentina), trae precios de Rava.
+ * - actualizarPrecios(): cada 15 min, lunes a viernes 10:30–18:15 (hora Argentina; BYMA opera acciones y CEDEARs hasta las 18:00),
+ *   trae precios de Rava. Fuera de la rueda de Nueva York guarda además la evolución de ADRs y futuros (after-hours, overnight y premarket).
  * - revisarAlertas(): todos los días a las 9, registra en la pestaña Alertas los cheques que se acreditan ese día.
  * - generarPremarket() cada 30 min entre 8:00 y 11:30, generarPostmarket() cada 30 min entre 18:00 y 20:00 (lunes a viernes;
  *   fuera de esas franjas no hace nada) y generarSemanal() lunes 8:00:
@@ -85,7 +86,7 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
-  sincronizarDisparadores_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
+  sincronizarDisparadores_(); try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
@@ -469,6 +470,77 @@ function tvEEUU_(nombres) {
   Object.keys(raw).forEach(s => { const n = s.split(':')[1]; if (!o[n]) o[n] = Object.assign({ simbolo: s }, raw[s]); });
   return o;
 }
+// ================================================================ fuera de la rueda (Wall Street 23×5)
+// Desde el 7/12/2026 Nasdaq y NYSE Arca operan 23 horas: premarket 4:00–9:30, rueda 9:30–16:00, after-hours 16:00–20:00,
+// pausa 20:00–21:00 y overnight 21:00–4:00 (hora de Nueva York; el domingo abre el overnight a las 21:00).
+// Cada 15 min, fuera de la rueda, se guarda una foto de los ADRs argentinos y de los futuros de EE.UU. para ver cómo se mueven
+// entre el cierre de una rueda y la apertura de la siguiente. La serie se reinicia con cada nuevo cierre.
+const FDR_ADRS = ['GGAL', 'YPF', 'PAM', 'BMA', 'VIST', 'CEPU', 'TGS', 'SUPV', 'BBAR', 'LOMA', 'MELI'];
+const FDR_FUT = [['CME_MINI:ES1!', 'Futuro S&P 500'], ['CME_MINI:NQ1!', 'Futuro Nasdaq 100']];
+const FDR_PROP = 'FUERA_RUEDA';
+// Sesión de Wall Street en este momento y fecha (Nueva York) de la rueda cuyo cierre es la referencia.
+function sesionEEUU_(d) {
+  d = d || new Date();
+  const ny = 'America/New_York', dow = +Utilities.formatDate(d, ny, 'u'), min = +Utilities.formatDate(d, ny, 'H') * 60 + +Utilities.formatDate(d, ny, 'm');
+  const dia = k => Utilities.formatDate(new Date(d.getTime() + k * 864e5), ny, 'yyyy-MM-dd');
+  const habilAnterior = () => dia(dow === 1 ? -3 : dow === 7 ? -2 : dow === 6 ? -1 : -1);
+  if (dow === 6 || (dow === 5 && min >= 20 * 60) || (dow === 7 && min < 21 * 60)) return { s: 'cerrado', ciclo: dow === 5 ? dia(0) : dia(dow === 6 ? -1 : -2) };
+  if (dow === 7) return { s: 'overnight', ciclo: dia(-2) };                     // domingo desde las 21: referencia, el viernes
+  if (min < 4 * 60) return { s: 'overnight', ciclo: habilAnterior() };
+  if (min < 9 * 60 + 30) return { s: 'pre', ciclo: habilAnterior() };
+  if (min < 16 * 60) return { s: 'rueda', ciclo: dia(0) };
+  if (min < 20 * 60) return { s: 'post', ciclo: dia(0) };
+  if (min < 21 * 60) return { s: 'pausa', ciclo: dia(0) };
+  return dow === 5 ? { s: 'cerrado', ciclo: dia(0) } : { s: 'overnight', ciclo: dia(0) };
+}
+// Horarios de cada sesión expresados en hora argentina (cambian con el horario de verano de EE.UU.).
+function horariosEEUU_() {
+  const ny = 'America/New_York', hoy = Utilities.formatDate(new Date(), ny, 'yyyy-MM-dd');
+  const off = Utilities.formatDate(new Date(), ny, 'Z');                        // -0500 o -0400
+  const h = (hh, mm) => Utilities.formatDate(new Date(hoy + 'T' + ('0' + hh).slice(-2) + ':' + mm + ':00' + off.slice(0, 3) + ':' + off.slice(3)), TZ, 'H:mm');
+  return { pre: [h(4, '00'), h(9, '30')], rueda: [h(9, '30'), h(16, '00')], post: [h(16, '00'), h(20, '00')], overnight: [h(21, '00'), h(4, '00')] };
+}
+function leerFdr_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(FDR_PROP) || 'null'); } catch (e) { return null; } }
+// Toma una foto si corresponde (fuera de la rueda y con al menos `cada` minutos desde la anterior). Devuelve la serie.
+function registrarFueraDeRueda_(cada) {
+  const ses = sesionEEUU_();
+  let f = leerFdr_();
+  if (['rueda', 'pausa', 'cerrado'].indexOf(ses.s) >= 0) return f;
+  if (f && f.ultimo && Date.now() - f.ultimo < (cada == null ? 13 : cada) * 60000) return f;
+  const cols = ['close', 'change', 'premarket_close', 'postmarket_close', 'overnight_close', 'description'];
+  const us = tvScan_([].concat(...FDR_ADRS.map(n => ['NASDAQ:' + n, 'NYSE:' + n])), cols);
+  const fut = tvScan_(FDR_FUT.map(x => x[0]), ['close']);
+  const adr = {};
+  Object.keys(us).forEach(s => { const n = s.split(':')[1]; if (!adr[n]) adr[n] = us[s]; });
+  if (!Object.keys(adr).length && !Object.keys(fut).length) return f;           // TradingView sin respuesta
+  const num = v => typeof v === 'number' && isFinite(v) ? v : null;
+  if (!f || f.ciclo !== ses.ciclo) {
+    f = { ciclo: ses.ciclo, tk: FDR_ADRS.filter(t => adr[t]), cierre: [], fut: FDR_FUT.map(x => x[1]), base: [], pts: [] };
+    f.cierre = f.tk.map(t => num(adr[t].close));
+    f.base = FDR_FUT.map(x => fut[x[0]] ? num(fut[x[0]].close) : null);       // futuros: base = primera foto después del cierre
+  }
+  const campo = { post: 'postmarket_close', pre: 'premarket_close', overnight: 'overnight_close' }[ses.s];
+  const r2 = v => v == null ? null : Math.round(v * 100) / 100;
+  const v = f.tk.map((t, i) => { const p = adr[t] && num(adr[t][campo]), c = f.cierre[i]; return p && c ? r2((p / c - 1) * 100) : null; });
+  const fv = FDR_FUT.map((x, i) => { const p = fut[x[0]] && num(fut[x[0]].close), b = f.base[i]; return p && b ? r2((p / b - 1) * 100) : null; });
+  f.pts.push({ h: Utilities.formatDate(new Date(), TZ, 'HH:mm'), d: Utilities.formatDate(new Date(), TZ, 'u'), s: ses.s, v, f: fv });
+  if (f.pts.length > 90) f.pts = f.pts.slice(-90);
+  f.ultimo = Date.now();
+  try { PropertiesService.getScriptProperties().setProperty(FDR_PROP, JSON.stringify(f)); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); }
+  return f;
+}
+// Bloque para los informes: serie del ciclo actual y, por ADR, la última variación de cada sesión contra el cierre.
+function fueraDeRueda_() {
+  let f = null;
+  try { f = registrarFueraDeRueda_(5); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); f = leerFdr_(); }
+  const horarios = horariosEEUU_(), sesion = sesionEEUU_().s;
+  if (!f || !f.pts || !f.pts.length) return { ciclo: f ? f.ciclo : null, sesion, horarios, pts: [], adrs: [], fut: [] };
+  const ult = (i, s) => { for (let k = f.pts.length - 1; k >= 0; k--) { const p = f.pts[k]; if ((!s || p.s === s) && p.v[i] != null) return p.v[i]; } return null; };
+  const adrs = f.tk.map((t, i) => ({ ticker: t, cierre: f.cierre[i], post: ult(i, 'post'), overnight: ult(i, 'overnight'), pre: ult(i, 'pre'), ultimo: ult(i) }));
+  const futU = f.fut.map((n, i) => { for (let k = f.pts.length - 1; k >= 0; k--) if (f.pts[k].f[i] != null) return { nombre: n, var: f.pts[k].f[i] }; return { nombre: n, var: null }; });
+  return { ciclo: f.ciclo, sesion, horarios, tk: f.tk, fut: f.fut, pts: f.pts, adrs, futUlt: futU };
+}
+
 function macro_() {
   let m = tvScan_(MACRO.map(x => x[0]), ['close', 'change', 'Perf.W', 'Perf.1M']);
   if (!Object.keys(m).length) m = tvScan_(MACRO.map(x => x[0]), ['close', 'change']);   // por si TradingView rechaza las columnas de rendimiento
@@ -794,6 +866,8 @@ function datosEditorial_(inf) {
     cartera: inf.tipo === 'premarket' ? { impactoCedearsPct: inf.impacto && r2(inf.impacto.pct), mayoresCedears: (inf.cedears || []).slice(0, 5).map(c => [c.ticker, r2(c.pre)]) }
       : { variacionDiaPct: pct, suben: (inf.suben || []).slice(0, 3).map(x => [x.ticker, r2(x.var)]), bajan: (inf.bajan || []).slice(0, 3).map(x => [x.ticker, r2(x.var)]),
         afterHours: (inf.afterHours || []).slice(0, 5).map(a => [a.ticker, r2(a.post)]) },
+    fueraDeLaRueda: inf.fueraRueda && inf.fueraRueda.adrs && inf.fueraRueda.adrs.length ? { referencia: 'variación % contra el cierre de Nueva York del ' + inf.fueraRueda.ciclo,
+      adrs: inf.fueraRueda.adrs.map(a => [a.ticker, a.post, a.overnight, a.pre]), futuros: (inf.fueraRueda.futUlt || []).map(f => [f.nombre, f.var]), columnas: ['ticker', 'after-hours', 'overnight', 'premarket'] } : null,
     balancesProximos: ((inf.agenda && inf.agenda.balances) || []).map(b => [b.ticker, b.fecha]),
     calendarioEconomico: (inf.calendario || []).map(c => [c.dia, c.hora, c.pais, c.evento, c.impacto, c.estimado, c.anterior]),
     titulares: (inf.noticias || []).map(n => ({ seccion: n.seccion, fuente: n.fuente, titulo: n.titulo, resumen: n.resumen })),
@@ -1067,6 +1141,7 @@ function armarPremarket_(ss) {
     argentina: { merval: rava.merval, riesgo: riesgoPais_(), dolares: dolares_(), mep: cfg_(ss).getRange(CFG.mepUsado).getValue() },
     calendario: calendario_(ss, hoyK_(), hoyK_()),
     agenda: { cheques: chequesEntre_(ss, hoyK_(), hoyK_()), balances: balances_(us, 7) },
+    fueraRueda: fueraDeRueda_(),
     noticias: noticias_(20, 16, claves), x: redes_(claves, 20), serie: serie_(historial_(ss)),
     iol: iolResearch_(tenidas_(pos)),
   };
@@ -1107,7 +1182,7 @@ function armarPostmarket_(ss) {
       spx: { valor: m('S&P 500').valor, var: m('S&P 500').var }, ndx: { valor: m('Nasdaq Composite').valor, var: m('Nasdaq Composite').var },
       dji: { valor: m('Dow Jones').valor, var: m('Dow Jones').var }, vix: { valor: m('VIX (volatilidad)').valor, var: m('VIX (volatilidad)').var },
       us10: { valor: m('Bono del Tesoro EE.UU. 10 años (%)').valor, var: m('Bono del Tesoro EE.UU. 10 años (%)').var } },
-    macro: mac, cartera: car, suben, bajan, adrs, afterHours: after,
+    macro: mac, cartera: car, suben, bajan, adrs, afterHours: after, fueraRueda: fueraDeRueda_(),
     curvas, curvasAnt: (prev && prev.curvas) || null, curvasAntFecha: prev && prev.curvas ? prev.fecha : null, legislacion: legislacion_(curvas),
     serie: serie_(hist, { fecha: hoyK_(), riesgo: rp ? rp.valor : null, merval: rava.merval ? rava.merval.valor : null, mep: mepHoy }),
     calendario: calendario_(ss, proximoHabil_(), proximoHabil_()), calendarioDia: proximoHabil_(),

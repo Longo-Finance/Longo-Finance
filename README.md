@@ -37,6 +37,12 @@ Horarios (lunes a viernes, hora Argentina): el **premarket** se regenera cada 30
 **postmarket** cada 30 minutos entre las 18:00 y las 20:00. Fuera de esas franjas queda la última edición hasta el día siguiente
 (desde el menú Carteras de la planilla se puede regenerar a mano).
 
+Fuera de la rueda: desde el 7/12/2026 Nasdaq y NYSE Arca operan 23 horas (en hora argentina, con horario de invierno de EE.UU.:
+after-hours 18:00–22:00, overnight 23:00–6:00 y premarket 6:00–11:30; BYMA opera acciones y CEDEARs de 10:30 a 18:00).
+El disparador de precios toma cada 15 minutos, fuera de la rueda de Nueva York, una foto de los principales ADRs argentinos y
+de los futuros del S&P 500 y del Nasdaq 100 (TradingView) y la guarda en la propiedad `FUERA_RUEDA`. El postmarket muestra el
+after-hours y el premarket muestra la serie completa desde el cierre anterior (gráfico por sesión y tabla por ADR).
+
 Calendario económico: Forex Factory (EE.UU., zona euro, China, Reino Unido y Japón; impacto alto y medio) más los eventos
 locales que se carguen en la pestaña **Agenda** de la planilla (Fecha, Hora, Evento, Importancia), por ejemplo licitaciones
 del Tesoro, datos del INDEC o reuniones del BCRA.
