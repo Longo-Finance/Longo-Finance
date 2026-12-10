@@ -19,8 +19,12 @@ sed -e "s#__PY__#$BASE/venv/bin/python#" -e "s#__SCRIPT__#$BASE/nasini.py#" \
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
 
-echo "3/3 Guardando tu clave de Nasini en el Llavero…"
-"$BASE/venv/bin/python" "$BASE/nasini.py" clave
+if security find-generic-password -s nasini-auto >/dev/null 2>&1; then
+  echo "3/3 La clave de Nasini ya está en el Llavero (para cambiarla: nasini.py clave)."
+else
+  echo "3/3 Guardando tu clave de Nasini en el Llavero…"
+  "$BASE/venv/bin/python" "$BASE/nasini.py" clave
+fi
 
 echo
 echo "Instalado. Probalo con:"

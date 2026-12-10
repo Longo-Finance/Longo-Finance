@@ -7,7 +7,9 @@ Comandos:
   explorar  Abre Nasini a la vista, se loguea solo y graba lo que la página pide al servidor
             mientras vos hacés a mano un "Resumen de cuentas". Con esa grabación se arma
             la descarga diaria.
-  diario    Lo que corre todos los días solo (sin ventana): login y descarga de movimientos.
+  diario    Lo que corre todos los días solo (sin ventana): baja los movimientos nuevos de cada
+            cuenta (PDF + texto). Los primeros días del mes también corre 'mensual'.
+  mensual   Datos del informe de un mes (--mes 2026-11): Dietz, posición inicial y final, movimientos.
 
 La contraseña nunca se escribe en un archivo: se lee del Llavero en cada corrida.
 Nunca usa "Cargar Órden", "Órd. y Op.", "Enviar" ni nada que opere: solo lee.
@@ -24,8 +26,23 @@ URL = "https://nasini.aunesa.com/Irmo/"
 SERVICIO = "nasini-auto"
 BASE = Path.home() / "Library" / "Application Support" / "nasini-auto"
 PERFIL = BASE / "perfil"          # cookies del navegador propio del programa
-SALIDA = Path.home() / "Documents" / "Nasini"
-CUENTAS = ["11200", "11710", "11750", "11287", "11587", "11054"]
+
+
+def _carpeta_salida():
+    """Si la Mac tiene Google Drive para escritorio, guarda en 'Mi unidad/Nasini' (así llega solo a Drive)."""
+    import os
+    if os.environ.get("NASINI_SALIDA"):
+        return Path(os.environ["NASINI_SALIDA"]).expanduser()
+    nube = Path.home() / "Library" / "CloudStorage"
+    for d in sorted(nube.glob("GoogleDrive-*")) if nube.exists() else []:
+        for unidad in ("Mi unidad", "My Drive"):
+            if (d / unidad).is_dir():
+                return d / unidad / "Nasini"
+    return Path.home() / "Documents" / "Nasini"
+
+
+SALIDA = _carpeta_salida()
+CUENTAS = ["11200", "11710", "11750", "11287", "11587", "11054"]  # sacar o agregar acá
 
 # Palabras que nunca se clickean (para no operar ni mandar nada).
 PROHIBIDO = re.compile(r"cargar\s*[óo]rden|[óo]rd\.\s*y\s*op|enviar|confirmar", re.I)
@@ -158,18 +175,294 @@ def explorar(page, ctx, pw):
     print("Grabación guardada en:", archivo)
 
 
-def diario(page):
-    """Paso 2: la descarga diaria se completa con lo que muestre la grabación de 'explorar'.
-    Por ahora deja constancia de que el login automático anda."""
-    SALIDA.mkdir(parents=True, exist_ok=True)
-    estado = {"fecha": dt.datetime.now().isoformat(timespec="seconds"), "login": "ok",
-              "cuentas": CUENTAS, "movimientos": "pendiente de configurar (falta la grabación de 'explorar')"}
-    (SALIDA / "estado.json").write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
+# ---------------------------------------------------------------- manejo de pantallas de Nasini (Vaadin)
+BASE_URL = "https://nasini.aunesa.com/Irmo/"
 
+
+def fecha(d):
+    return d.strftime("%d/%m/%Y")
+
+
+def visible(loc):
+    try:
+        return loc.count() > 0 and loc.first.is_visible()
+    except Exception:
+        return False
+
+
+def menu_rapido(page):
+    """Caja de 'Menú rápido' (se escribe el nombre de la consulta y se elige la sugerencia)."""
+    for sel in ['input[placeholder*="men" i]', 'input[placeholder*="buscar" i]',
+                'xpath=//*[contains(normalize-space(text()),"Menú rápido")]/following::input[1]',
+                'xpath=//*[contains(normalize-space(text()),"Menu rapido")]/following::input[1]']:
+        loc = page.locator(sel)
+        if visible(loc):
+            return loc.first
+    raise RuntimeError("No encontré el 'Menú rápido'")
+
+
+def ir_a(page, nombre):
+    """nombre: p. ej. 'Resumen de cuentas (AN/AP)'."""
+    caja = menu_rapido(page)
+    caja.click()
+    caja.fill("")
+    caja.type(nombre.split(" (")[0], delay=50)
+    op = page.get_by_text(f"{nombre} ::", exact=False).first
+    op.wait_for(timeout=15000)
+    op.click()
+    page.locator(".v-caption", has_text="Filtros").first.wait_for(timeout=30000)
+    page.wait_for_timeout(1500)
+
+
+def campo(page, caption):
+    """input del campo cuyo rótulo es 'caption' (FormLayout o layout común de Vaadin)."""
+    xp = (f'xpath=//*[contains(@class,"v-caption")][starts-with(normalize-space(.),"{caption}")]'
+          f'/ancestor::*[contains(@class,"v-slot") or contains(@class,"v-formlayout-row")][1]//input[not(@type="hidden")]')
+    loc = page.locator(xp)
+    if not visible(loc):
+        raise RuntimeError(f"No encontré el campo '{caption}'")
+    return loc.first
+
+
+def elegir(page, caption, texto, buscar=None):
+    """Combo de Vaadin: escribe y clickea la sugerencia que contiene 'buscar' (o 'texto')."""
+    inp = campo(page, caption)
+    inp.click()
+    inp.press("ControlOrMeta+a")
+    inp.press("Backspace")
+    inp.type(texto, delay=60)
+    sug = page.locator(".v-filterselect-suggestpopup td, .v-filterselect-suggestpopup .gwt-MenuItem",
+                       has_text=buscar or texto).first
+    sug.wait_for(timeout=15000)
+    sug.click()
+    page.wait_for_timeout(800)
+
+
+def poner_fecha(page, caption, d):
+    inp = campo(page, caption)
+    inp.click()
+    inp.press("ControlOrMeta+a")
+    inp.press("Backspace")
+    inp.type(fecha(d) if d else "", delay=30)
+    inp.press("Tab")
+    page.wait_for_timeout(500)
+
+
+def tildar(page, texto, valor):
+    caja = page.locator(f'xpath=//label[starts-with(normalize-space(.),"{texto}")]/preceding-sibling::input[@type="checkbox"]'
+                        f' | //label[starts-with(normalize-space(.),"{texto}")]/../input[@type="checkbox"]')
+    if not visible(caja) and caja.count() == 0:
+        raise RuntimeError(f"No encontré la casilla '{texto}'")
+    if caja.first.is_checked() != valor:
+        page.locator(f'xpath=//label[starts-with(normalize-space(.),"{texto}")]').first.click()
+        page.wait_for_timeout(500)
+
+
+def boton(page, texto):
+    if PROHIBIDO.search(texto):
+        raise RuntimeError(f"Botón prohibido: {texto}")
+    page.locator(".v-button", has_text=texto).first.click()
+
+
+def error_en_pantalla(page):
+    n = page.locator(".v-Notification")
+    return n.first.inner_text() if visible(n) else ""
+
+
+def leer_tabla(page, espera=180):
+    """Lee la grilla de resultados (con scroll, porque Nasini carga filas de a poco)."""
+    limite = dt.datetime.now() + dt.timedelta(seconds=espera)
+    cuerpo = page.locator(".v-table-body").last
+    while dt.datetime.now() < limite:
+        err = error_en_pantalla(page)
+        if "error" in err.lower():
+            raise RuntimeError(err.strip())
+        if cuerpo.locator("tr").count() > 0:
+            break
+        page.wait_for_timeout(2000)
+    encabezado = page.locator(".v-table-header").last.locator(".v-table-caption-container").all_inner_texts()
+    filas, vistas, quietas = [], set(), 0
+    while quietas < 3 and dt.datetime.now() < limite:
+        nuevas = cuerpo.evaluate("el => Array.from(el.querySelectorAll('tr')).map("
+                                 "tr => Array.from(tr.querySelectorAll('td')).map(td => td.innerText.trim()))")
+        antes = len(filas)
+        for f in nuevas:
+            k = "|".join(f)
+            if k not in vistas:
+                vistas.add(k)
+                filas.append(f)
+        quietas = quietas + 1 if len(filas) == antes else 0
+        cuerpo.evaluate("el => el.scrollTop += 600")
+        page.wait_for_timeout(1500)
+    return {"columnas": [c.strip() for c in encabezado], "filas": filas}
+
+
+def guardar_diagnostico(page, nombre):
+    d = SALIDA / "errores"
+    d.mkdir(parents=True, exist_ok=True)
+    marca = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{nombre}"
+    try:
+        page.screenshot(path=str(d / f"{marca}.png"), full_page=True)
+        (d / f"{marca}.html").write_text(page.content(), encoding="utf-8")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- consultas
+def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
+    """Resumen de cuentas → Movimientos detallado → Ver resumen. Guarda el PDF y su texto."""
+    urls = []
+
+    def mirar(resp):
+        if "/UIDL/" in resp.url or "/PUSH" in resp.url:
+            try:
+                urls.extend(re.findall(r'app://(APP/connector/[^"]+?\.pdf)', resp.text().replace("\\/", "/")))
+            except Exception:
+                pass
+
+    page.on("response", mirar)
+    try:
+        elegir(page, "Cuenta", cuenta, f"[{cuenta}]")
+        elegir(page, "Tipo de resumen", "Movimientos detallado", "Movimientos detallado")
+        poner_fecha(page, "Concertación hasta", hasta)
+        poner_fecha(page, "Detalle de movimientos desde", desde)
+        urls.clear()
+        boton(page, "Ver resumen")
+        limite = dt.datetime.now() + dt.timedelta(seconds=180)
+        while not urls and dt.datetime.now() < limite:
+            err = error_en_pantalla(page)
+            if "error" in err.lower():
+                raise RuntimeError(err.strip())
+            page.wait_for_timeout(1500)
+        if not urls:
+            raise RuntimeError("Nasini no generó el PDF del resumen")
+        pdf = page.request.get(BASE_URL + urls[-1]).body()
+    finally:
+        page.remove_listener("response", mirar)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = carpeta / f"movimientos_{cuenta}_{desde:%Y%m%d}-{hasta:%Y%m%d}.pdf"
+    destino.write_bytes(pdf)
+    texto = ""
+    try:
+        from pypdf import PdfReader
+        texto = "\n".join(pg.extract_text() or "" for pg in PdfReader(str(destino)).pages)
+        destino.with_suffix(".txt").write_text(texto, encoding="utf-8")
+    except Exception as e:
+        print("No pude leer el texto del PDF:", e)
+    # líneas con fecha de concertación dentro del rango = movimientos
+    fechas = re.findall(r"\b(\d{2}/\d{2}/\d{4})\b", texto)
+    n = sum(1 for f in fechas if desde <= dt.datetime.strptime(f, "%d/%m/%Y").date() <= hasta)
+    return destino, n
+
+
+def dietz(page, cuenta, desde, hasta):
+    elegir(page, "Cuenta", cuenta, f"[{cuenta}]")
+    poner_fecha(page, "Fecha desde", desde)
+    poner_fecha(page, "Hasta", hasta)
+    elegir(page, "Moneda de análisis", "ARS", "ARS")
+    tildar(page, "Actualizar cotizaciones", False)   # tildado dispara la 'regeneración de caché'
+    for intento in range(4):
+        boton(page, "Consultar")
+        try:
+            return leer_tabla(page)
+        except RuntimeError as e:
+            if "caché" not in str(e) or intento == 3:
+                raise
+            print("Nasini está regenerando la caché; espero 3 minutos…")
+            page.wait_for_timeout(180000)
+
+
+def posicion(page, cuenta, al):
+    """Consulta de posición valuada a una fecha (nivel especie x cuenta). Experimental."""
+    elegir(page, "Cuenta", cuenta, f"[{cuenta}]")
+    for cap in ("Fecha hasta", "Hasta", "Fecha"):
+        try:
+            poner_fecha(page, cap, al)
+            break
+        except RuntimeError:
+            continue
+    try:
+        tildar(page, "Actualizar cotizaciones", False)
+    except RuntimeError:
+        pass
+    boton(page, "Consultar")
+    return leer_tabla(page, espera=600)
+
+
+# ---------------------------------------------------------------- corridas
+def leer_estado():
+    f = SALIDA / "estado.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def guardar_estado(e):
+    SALIDA.mkdir(parents=True, exist_ok=True)
+    (SALIDA / "estado.json").write_text(json.dumps(e, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def diario(page, desde_forzado=None):
+    """Baja los movimientos nuevos de cada cuenta (desde la última corrida, con 1 día de solapamiento)."""
+    hoy = dt.date.today()
+    estado = leer_estado()
+    ultimos = estado.setdefault("ultimo_dia", {})
+    resumen, fallas = [], []
+    ir_a(page, "Resumen de cuentas (AN/AP)")
+    for c in CUENTAS:
+        desde = desde_forzado or (dt.date.fromisoformat(ultimos[c]) - dt.timedelta(days=1)
+                                  if c in ultimos else hoy.replace(day=1) - dt.timedelta(days=1))
+        try:
+            _, n = resumen_movimientos(page, c, desde, hoy, SALIDA / "movimientos" / f"{hoy:%Y-%m}")
+            ultimos[c] = hoy.isoformat()
+            resumen.append(f"{c}: {n}")
+        except Exception as e:
+            guardar_diagnostico(page, f"mov-{c}")
+            fallas.append(f"{c} ({str(e)[:60]})")
+    estado["ultima_corrida"] = dt.datetime.now().isoformat(timespec="seconds")
+    guardar_estado(estado)
+    avisar("Movimientos bajados · " + ", ".join(resumen) + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
+    return not fallas
+
+
+def mensual(page, mes):
+    """Datos para el informe del mes 'AAAA-MM': Dietz, posición inicial y final, y movimientos del mes."""
+    ini = dt.date.fromisoformat(mes + "-01")
+    fin = (ini + dt.timedelta(days=32)).replace(day=1)
+    previo = ini - dt.timedelta(days=1)
+    carpeta = SALIDA / "mensual" / mes
+    carpeta.mkdir(parents=True, exist_ok=True)
+    datos, fallas = {}, []
+    pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
+             ("Consulta de posición valuada (AN/AP)", "pos_final", lambda c: posicion(page, c, fin)),
+             ("Consulta de posición valuada (AN/AP)", "pos_inicial", lambda c: posicion(page, c, previo)),
+             ("Resumen de cuentas (AN/AP)", "movimientos",
+              lambda c: str(resumen_movimientos(page, c, previo, fin, carpeta)[0].name))]
+    for pantalla, clave, hacer in pasos:
+        try:
+            ir_a(page, pantalla)
+        except Exception as e:
+            guardar_diagnostico(page, f"menu-{clave}")
+            fallas.append(f"{clave}: {e}")
+            continue
+        for c in CUENTAS:
+            try:
+                datos.setdefault(c, {})[clave] = hacer(c)
+            except Exception as e:
+                guardar_diagnostico(page, f"{clave}-{c}")
+                fallas.append(f"{clave} {c}: {str(e)[:80]}")
+            (carpeta / "datos.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    estado = leer_estado()
+    estado.setdefault("mensual_hecho", {})[mes] = not fallas
+    guardar_estado(estado)
+    avisar(f"Datos de {mes} listos" + (f" · {len(fallas)} fallas (ver carpeta errores)" if fallas else ""))
+    if fallas:
+        (carpeta / "fallas.txt").write_text("\n".join(fallas), encoding="utf-8")
+    return not fallas
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario"])
+    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario", "mensual"])
+    ap.add_argument("--mes", help="en 'mensual': AAAA-MM (por defecto, el mes anterior)")
+    ap.add_argument("--desde", help="en 'diario': fecha AAAA-MM-DD desde la que bajar movimientos")
     ap.add_argument("--ver", action="store_true", help="en 'diario', mostrar la ventana")
     a = ap.parse_args()
 
@@ -188,8 +481,17 @@ def main():
                 page.wait_for_timeout(10000)
             elif a.comando == "explorar":
                 explorar(page, ctx, leer_clave()[1])
+            elif a.comando == "mensual":
+                mes = a.mes or (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
+                ok = mensual(page, mes)
+                sys.exit(0 if ok else 1)
             else:
-                diario(page)
+                ok = diario(page, dt.date.fromisoformat(a.desde) if a.desde else None)
+                # Los primeros días hábiles del mes, también los datos del mes anterior (una vez).
+                mes = (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
+                if dt.date.today().day <= 5 and not leer_estado().get("mensual_hecho", {}).get(mes):
+                    ok = mensual(page, mes) and ok
+                sys.exit(0 if ok else 1)
         finally:
             try:
                 ctx.close()
