@@ -1,0 +1,27 @@
+#!/bin/bash
+# Instala Nasini automático en la Mac. Correr una sola vez:  bash instalar.sh
+set -e
+AQUI="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HOME/Library/Application Support/nasini-auto"
+mkdir -p "$BASE" "$HOME/Documents/Nasini"
+
+echo "1/3 Preparando Python y el navegador del programa…"
+python3 -m venv "$BASE/venv"
+"$BASE/venv/bin/pip" install --quiet --upgrade pip playwright
+"$BASE/venv/bin/python" -m playwright install chromium
+cp "$AQUI/nasini.py" "$BASE/nasini.py"
+
+echo "2/3 Programando la corrida diaria (lunes a viernes 8:40)…"
+PLIST="$HOME/Library/LaunchAgents/com.longo.nasini.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+sed -e "s#__PY__#$BASE/venv/bin/python#" -e "s#__SCRIPT__#$BASE/nasini.py#" \
+    -e "s#__LOG__#$HOME/Documents/Nasini/registro.log#" "$AQUI/com.longo.nasini.plist" > "$PLIST"
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load "$PLIST"
+
+echo "3/3 Guardando tu clave de Nasini en el Llavero…"
+"$BASE/venv/bin/python" "$BASE/nasini.py" clave
+
+echo
+echo "Instalado. Probalo con:"
+echo "  \"$BASE/venv/bin/python\" \"$BASE/nasini.py\" probar"
