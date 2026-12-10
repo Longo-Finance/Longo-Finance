@@ -201,8 +201,12 @@ def menu_rapido(page):
     raise RuntimeError("No encontré el 'Menú rápido'")
 
 
-def ir_a(page, nombre):
-    """nombre: p. ej. 'Resumen de cuentas (AN/AP)'."""
+def _esperar_pantalla(page):
+    page.locator(".v-caption", has_text="Filtros").first.wait_for(timeout=30000)
+    page.wait_for_timeout(1500)
+
+
+def _por_menu_rapido(page, nombre):
     caja = menu_rapido(page)
     caja.click()
     caja.fill("")
@@ -210,8 +214,47 @@ def ir_a(page, nombre):
     op = page.get_by_text(f"{nombre} ::", exact=False).first
     op.wait_for(timeout=15000)
     op.click()
-    page.locator(".v-caption", has_text="Filtros").first.wait_for(timeout=30000)
-    page.wait_for_timeout(1500)
+
+
+def _item_submenu(page, texto):
+    return page.locator(".v-menubar-popup .v-menubar-menuitem", has_text=texto).first
+
+
+def _por_recientes(page, nombre):
+    """Menú del reloj (pantallas usadas hace poco)."""
+    reloj = page.locator('.v-menubar-menuitem:has(img[src*="clock"])').first
+    reloj.click()
+    item = _item_submenu(page, f"{nombre} ::")
+    item.wait_for(timeout=8000)
+    item.click()
+
+
+def _por_menu_principal(page, nombre):
+    """Gestión bursátil → Consultas → pantalla."""
+    page.locator(".v-menubar-menuitem", has_text="Gestión bursátil").first.click()
+    consultas = _item_submenu(page, "Consultas")
+    consultas.wait_for(timeout=8000)
+    consultas.hover()
+    consultas.click()
+    item = page.locator(".v-menubar-popup .v-menubar-menuitem").filter(
+        has_text=re.compile("^\\s*" + re.escape(nombre))).first
+    item.wait_for(timeout=8000)
+    item.click()
+
+
+def ir_a(page, nombre):
+    """Abre una consulta (p. ej. 'Resumen de cuentas (AN/AP)') probando los tres caminos de Nasini."""
+    errores = []
+    for camino in (_por_menu_rapido, _por_recientes, _por_menu_principal):
+        try:
+            camino(page, nombre)
+            _esperar_pantalla(page)
+            return
+        except Exception as e:
+            errores.append(f"{camino.__name__}: {str(e).splitlines()[0][:80]}")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(500)
+    raise RuntimeError(f"No pude abrir '{nombre}' ({' | '.join(errores)})")
 
 
 def campo(page, caption):
