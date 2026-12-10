@@ -80,7 +80,7 @@ def armar_html(d):
     porque = "".join(f'<div class="pq"><div class="pqt"><span class="{"up" if a == "▲" else "dn"}">{a}</span> {e(t)}</div>'
                      f'<p>{e(x)}</p></div>' for a, t, x in d["porque"])
     fondeo = k["fondeo"]
-    if abs(fondeo) < 1:
+    if abs(fondeo) < 5e4:
         f_val, f_sub = "—", "sin movimientos"
     else:
         f_val = M(fondeo, signo=True)
@@ -113,11 +113,11 @@ def armar_html(d):
   <h3>CONTRA QUÉ COMPARAMOS</h3>
   <div class="bench">{barras_bench(d['bench'])}</div>
   <p class="nota">{e(d['bench_nota'])}</p>
+  <h3>QUÉ PASÓ EN LOS MERCADOS</h3>
+ <div class="dos"><div><h4>Argentina</h4><p>{e(d['mercados']['ar'])}</p></div><div><h4>Estados Unidos</h4><p>{e(d['mercados']['us'])}</p></div></div>
  </div>
 </section>
 <section class="hoja h2">
- <h3>QUÉ PASÓ EN LOS MERCADOS</h3>
- <div class="dos"><div><h4>Argentina</h4><p>{e(d['mercados']['ar'])}</p></div><div><h4>Estados Unidos</h4><p>{e(d['mercados']['us'])}</p></div></div>
  <div class="dos">
   <div><h3>CÓMO ESTÁ COMPUESTA</h3><div class="comp">{dona(d['composicion'])}<div class="ley">{leyenda}</div></div>
    <p class="nota">{e(d['comp_nota'])}</p></div>
