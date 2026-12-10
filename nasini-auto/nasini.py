@@ -257,14 +257,25 @@ def ir_a(page, nombre):
     raise RuntimeError(f"No pude abrir '{nombre}' ({' | '.join(errores)})")
 
 
-def campo(page, caption):
-    """input del campo cuyo rótulo es 'caption' (FormLayout o layout común de Vaadin)."""
-    xp = (f'xpath=//*[contains(@class,"v-caption")][starts-with(normalize-space(.),"{caption}")]'
-          f'/ancestor::*[contains(@class,"v-slot") or contains(@class,"v-formlayout-row")][1]//input[not(@type="hidden")]')
-    loc = page.locator(xp)
-    if not visible(loc):
-        raise RuntimeError(f"No encontré el campo '{caption}'")
-    return loc.first
+def campo(page, caption, espera=15):
+    """input del campo cuyo rótulo es 'caption'. En Nasini cada rótulo (.v-caption) dice
+    en su atributo 'for' el id de su campo; si no, se busca el input dentro del mismo bloque."""
+    exacto = re.compile(r"^\s*" + re.escape(caption) + r"\s*\*?\s*$")
+    limite = dt.datetime.now() + dt.timedelta(seconds=espera)
+    while True:
+        rotulos = page.locator(".v-caption >> visible=true").filter(
+            has=page.locator(".v-captiontext", has_text=exacto))
+        for i in range(rotulos.count()):
+            r = rotulos.nth(i)
+            fid = r.get_attribute("for")
+            loc = page.locator(f'[id="{fid}"]') if fid else r.locator(
+                "xpath=ancestor::*[contains(@class,'slot') or contains(@class,'v-formlayout-row')][1]"
+                "//input[not(@type='hidden')]")
+            if loc.count() and loc.first.is_visible() and loc.first.is_enabled():
+                return loc.first
+        if dt.datetime.now() > limite:
+            raise RuntimeError(f"No encontré (o está deshabilitado) el campo '{caption}'")
+        page.wait_for_timeout(500)
 
 
 def elegir(page, caption, texto, buscar=None):
@@ -274,8 +285,8 @@ def elegir(page, caption, texto, buscar=None):
     inp.press("ControlOrMeta+a")
     inp.press("Backspace")
     inp.type(texto, delay=60)
-    sug = page.locator(".v-filterselect-suggestpopup td, .v-filterselect-suggestpopup .gwt-MenuItem",
-                       has_text=buscar or texto).first
+    sug = page.locator(".v-filterselect-suggestpopup td >> visible=true").filter(
+        has_text=buscar or texto).first
     sug.wait_for(timeout=15000)
     sug.click()
     page.wait_for_timeout(800)
@@ -292,6 +303,14 @@ def poner_fecha(page, caption, d):
 
 
 def tildar(page, texto, valor):
+    caja = page.locator(f'xpath=//label[starts-with(normalize-space(.),"{texto}")]/../input[@type="checkbox"]')
+    if caja.count():
+        caja = caja.filter(visible=True) if hasattr(caja, "filter") else caja
+    if caja.count() and caja.first.is_visible():
+        if caja.first.is_checked() != valor:
+            caja.first.click()
+            page.wait_for_timeout(500)
+        return
     caja = page.locator(f'xpath=//label[starts-with(normalize-space(.),"{texto}")]/preceding-sibling::input[@type="checkbox"]'
                         f' | //label[starts-with(normalize-space(.),"{texto}")]/../input[@type="checkbox"]')
     if not visible(caja) and caja.count() == 0:
@@ -304,7 +323,7 @@ def tildar(page, texto, valor):
 def boton(page, texto):
     if PROHIBIDO.search(texto):
         raise RuntimeError(f"Botón prohibido: {texto}")
-    page.locator(".v-button", has_text=texto).first.click()
+    page.locator(".v-button >> visible=true", has_text=texto).first.click()
 
 
 def error_en_pantalla(page):
@@ -315,7 +334,7 @@ def error_en_pantalla(page):
 def leer_tabla(page, espera=180):
     """Lee la grilla de resultados (con scroll, porque Nasini carga filas de a poco)."""
     limite = dt.datetime.now() + dt.timedelta(seconds=espera)
-    cuerpo = page.locator(".v-table-body").last
+    cuerpo = page.locator(".v-table-body >> visible=true").last
     while dt.datetime.now() < limite:
         err = error_en_pantalla(page)
         if "error" in err.lower():
@@ -323,7 +342,7 @@ def leer_tabla(page, espera=180):
         if cuerpo.locator("tr").count() > 0:
             break
         page.wait_for_timeout(2000)
-    encabezado = page.locator(".v-table-header").last.locator(".v-table-caption-container").all_inner_texts()
+    encabezado = page.locator(".v-table-header >> visible=true").last.locator(".v-table-caption-container").all_inner_texts()
     filas, vistas, quietas = [], set(), 0
     while quietas < 3 and dt.datetime.now() < limite:
         nuevas = cuerpo.evaluate("el => Array.from(el.querySelectorAll('tr')).map("
