@@ -7,7 +7,7 @@ mkdir -p "$BASE" "$HOME/Documents/Nasini"
 
 echo "1/3 Preparando Python y el navegador del programa…"
 python3 -m venv "$BASE/venv"
-"$BASE/venv/bin/pip" install --quiet --upgrade pip playwright
+"$BASE/venv/bin/pip" install --quiet --upgrade pip playwright pypdf openpyxl
 "$BASE/venv/bin/python" -m playwright install chromium
 cp "$AQUI/nasini.py" "$BASE/nasini.py"
 

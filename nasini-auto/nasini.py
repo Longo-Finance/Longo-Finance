@@ -331,7 +331,7 @@ def error_en_pantalla(page):
     return n.first.inner_text() if visible(n) else ""
 
 
-def leer_tabla(page, espera=180):
+def leer_tabla(page, espera=180, primera_col=None):
     """Lee la grilla de resultados (con scroll, porque Nasini carga filas de a poco)."""
     limite = dt.datetime.now() + dt.timedelta(seconds=espera)
     cuerpo = page.locator(".v-table-body >> visible=true").last
@@ -339,7 +339,9 @@ def leer_tabla(page, espera=180):
         err = error_en_pantalla(page)
         if "error" in err.lower():
             raise RuntimeError(err.strip())
-        if cuerpo.locator("tr").count() > 0:
+        primeras = cuerpo.evaluate("el => Array.from(el.querySelectorAll('tr')).map("
+                                   "tr => (tr.querySelector('td') || {innerText: ''}).innerText.trim())")
+        if primeras and (primera_col is None or primera_col in primeras):
             break
         page.wait_for_timeout(2000)
     encabezado = page.locator(".v-table-header >> visible=true").last.locator(".v-table-caption-container").all_inner_texts()
@@ -349,6 +351,8 @@ def leer_tabla(page, espera=180):
                                  "tr => Array.from(tr.querySelectorAll('td')).map(td => td.innerText.trim()))")
         antes = len(filas)
         for f in nuevas:
+            if primera_col is not None and (not f or f[0] != primera_col):
+                continue
             k = "|".join(f)
             if k not in vistas:
                 vistas.add(k)
@@ -423,7 +427,7 @@ def dietz(page, cuenta, desde, hasta):
     for intento in range(4):
         boton(page, "Consultar")
         try:
-            return leer_tabla(page)
+            return leer_tabla(page, primera_col=cuenta)
         except RuntimeError as e:
             if "caché" not in str(e) or intento == 3:
                 raise
@@ -450,58 +454,115 @@ def posicion(page, cuenta, al):
 
 # ---------------------------------------------------------------- planilla de movimientos
 PLANILLA = "Movimientos Nasini.xlsx"
-COLUMNAS = ["Cuenta", "Fecha", "Fecha liq.", "Movimiento", "Especie", "Cantidad", "Precio", "Importe",
-            "Detalle completo", "Bajado el"]
-NUM = r"-?\(?\d{1,3}(?:\.\d{3})*(?:,\d+)?\)?|-?\d+(?:,\d+)?"
+COLUMNAS = ["Cuenta", "Subcuenta", "Moneda", "Fecha conc.", "Fecha liq.", "Comprobante", "Tipo", "Especie",
+            "Cantidad", "Precio / tasa", "Bruto", "Gastos", "Neto", "Descripción", "Bajado el"]
+IMPORTE = r"(-?[\d.]+,\d+)\s+([AD])"
+ENCABEZADO = re.compile(r"^(C\.U\.I\.T\.|I\.V\.A\.|ING\. BRUTOS|NASINI SA|Rosario,|Tel:|E-mail:|Web:|Resumen de cuenta$|"
+                        r"Resumen de Movimientos detallado|Resumen emitido|Fecha:$|Dinero$|Detalle\s*Liquidaci|"
+                        r"Concertaci[óo]n$)")
+INICIO = re.compile(r"^(?:(\d\d/\d\d/\d{4})\s+(\d\d/\d\d/\d{4})\s+)?([A-Z][A-Za-z]{0,3})\s+(\d{7,})\s+(.*)$")
 
 
-def a_numero(t):
-    t = t.strip()
-    neg = t.startswith("-") or t.startswith("(")
-    t = t.strip("-()").replace(".", "").replace(",", ".")
-    try:
-        v = float(t)
-    except ValueError:
-        return None
-    return -v if neg else v
+def a_numero(t, signo="A"):
+    v = float(t.replace(".", "").replace(",", "."))
+    return v if signo == "A" else -v
+
+
+def clasificar(desc):
+    d = desc.lower()
+    for clave, tipo in (("caución tomadora", "Caución tomadora"), ("caución colocadora", "Caución colocadora"),
+                        ("compra", "Compra"), ("venta", "Venta"), ("dividend", "Dividendo"), ("renta", "Renta"),
+                        ("interest", "Renta"), ("caja de valores - especie", "Renta / amortización"),
+                        ("extracci", "Retiro"), ("dep[óo]sito", "Aporte"), ("ingreso", "Aporte"),
+                        ("recupero gastos", "Gastos"), ("ret gcias", "Retención"),
+                        ("amortiz", "Amortización"), ("diferencias diarias", "Futuros (dif. diarias)"),
+                        ("futuro", "Futuros"), ("liquidación de divisas", "Divisas"), ("márgenes", "Márgenes MtR"),
+                        ("garant", "Garantías"), ("retenci", "Retención"), ("transfer", "Transferencia"),
+                        ("cheque", "Cheque"), ("echeq", "Cheque"), ("bonificaci", "Bonificación")):
+        if re.search(clave, d):
+            tipo_final = tipo
+            if tipo.startswith("Caución"):
+                tipo_final += " (apertura)" if "apertura" in d else " (cierre)" if "cierre" in d else ""
+            return tipo_final
+    return "Otro"
 
 
 def separar_movimientos(texto):
-    """Agrupa el texto del PDF en movimientos: cada uno empieza con una fecha dd/mm/aaaa;
-    las líneas siguientes sin fecha (p. ej. 's/KO' de un dividendo) se suman a su detalle."""
+    """Lee el 'Resumen de Movimientos detallado' de Nasini y devuelve un movimiento por comprobante."""
     movs, actual = [], None
+    sub, moneda, fc, fl = "", "", "", ""
+
+    def cerrar():
+        if actual:
+            movs.append(actual)
+
     for linea in texto.splitlines():
         linea = " ".join(linea.split())
-        if not linea:
+        if not linea or ENCABEZADO.match(linea):
             continue
-        if re.match(r"^\d{2}/\d{2}/\d{4}\b", linea):
-            actual = [linea]
-            movs.append(actual)
-        elif actual is not None and not re.match(r"^(total|saldo|p[áa]gina|fecha)\b", linea, re.I):
-            actual.append(linea)
-        else:
-            actual = None
+        m = re.match(r"^(.*?)\s*-\s*Subcuenta\s+(\S+)\s*\(([^)]*)\)\s*([A-Z]+)$", linea)
+        if m:
+            cerrar(); actual = None
+            sub, moneda, fc, fl = f"{m.group(2)} {m.group(1)}", m.group(4), "", ""
+            continue
+        m = INICIO.match(linea)
+        m2 = re.match(r"^\(#(\d+)\)\s+(.*)$", linea)
+        if m or m2 or linea.startswith("Liquidación de cancelación"):
+            cerrar()
+            if m:
+                if m.group(1):
+                    fc, fl = m.group(1), m.group(2)
+                comp, desc = f"{m.group(3)} {m.group(4)}", m.group(5)
+            elif m2:
+                comp, desc = f"#{m2.group(1)}", m2.group(2)
+            else:
+                comp, desc = "", linea
+            actual = {"Subcuenta": sub, "Moneda": moneda, "Fecha conc.": fc, "Fecha liq.": fl,
+                      "Comprobante": comp, "desc": [], "Bruto": None, "Gastos": 0.0, "Neto": None}
+            linea = desc
+        if actual is None:
+            continue
+        n = re.search(r"\bNeto\s+" + IMPORTE + r"$", linea)
+        if n:
+            actual["Neto"] = a_numero(n.group(1), n.group(2))
+            linea = linea[:n.start()].strip()
+            if linea:
+                actual["desc"].append(linea)
+            continue
+        b = re.match(r"^Total Bruto\s+" + IMPORTE + r"$", linea)
+        if b:
+            actual["Bruto"] = a_numero(b.group(1), b.group(2))
+            continue
+        g = re.match(r"^(.*?)\s+" + IMPORTE + r"$", linea)
+        if g:
+            if re.search(r"arancel|cargo|derecho|gasto|iva|retenci|comisi|impuesto|sellado", g.group(1), re.I):
+                actual["Gastos"] += a_numero(g.group(2), g.group(3))
+            continue          # renglones de liquidación ('F', 'D', 'Rl'...): no suman
+        actual["desc"].append(linea)
+    cerrar()
+
+    # Fechas faltantes: tomar las del mismo comprobante en otra subcuenta.
+    fechas = {m["Comprobante"]: (m["Fecha conc."], m["Fecha liq."]) for m in movs if m["Fecha conc."]}
     salida = []
-    for partes in movs:
-        primera = partes[0]
-        fechas = re.findall(r"\d{2}/\d{2}/\d{4}", primera)
-        tokens = re.sub(r"\d{2}/\d{2}/\d{4}", " ", primera).split()
-        nums = [t for t in tokens if re.fullmatch(NUM, t)]
-        texto_mov = " ".join(t for t in tokens if not re.fullmatch(NUM, t))
-        completo = " ".join(partes)
-        m_esp = re.search(r"\bs/\s*([A-Z0-9.]{2,10})", completo)
-        candidatos = [t for t in texto_mov.split()
-                      if re.fullmatch(r"[A-Z][A-Z0-9.]{1,9}", t) and t not in ("ARS", "USD", "MEP", "CCL")]
-        especie = m_esp.group(1) if m_esp else (candidatos[0] if candidatos else "")
-        valores = [a_numero(n) for n in nums]
-        salida.append({
-            "Fecha": fechas[0], "Fecha liq.": fechas[1] if len(fechas) > 1 else "",
-            "Movimiento": texto_mov[:80], "Especie": especie,
-            "Cantidad": valores[0] if len(valores) >= 3 else None,
-            "Precio": valores[1] if len(valores) >= 3 else None,
-            "Importe": valores[-1] if valores else None,
-            "Detalle completo": completo,
+    for m in movs:
+        desc = " ".join(m.pop("desc")).strip()
+        if not m["Fecha conc."] and m["Comprobante"] in fechas:
+            m["Fecha conc."], m["Fecha liq."] = fechas[m["Comprobante"]]
+        if not m["Fecha conc."]:
+            f = re.search(r"\d\d/\d\d/\d{4}", desc)      # p. ej. 'Diferencias diarias - [WTI] - 02/11/2026'
+            if f:
+                m["Fecha conc."] = f.group(0)
+        if m["Neto"] == 0:
+            m["Neto"] = 0.0
+        esp = re.search(r"\[([A-Z0-9.]+)\]", desc) or re.search(r"\bs/\s*([A-Z0-9.]{2,10})\b", desc)
+        cp = re.search(r"([\d.]+(?:,\d+)?)@([\d.]+(?:,\d+)?%?)", desc)
+        m.update({
+            "Tipo": clasificar(desc), "Especie": esp.group(1) if esp else "",
+            "Cantidad": a_numero(cp.group(1)) if cp else None,
+            "Precio / tasa": (cp.group(2) if cp.group(2).endswith("%") else a_numero(cp.group(2))) if cp else None,
+            "Gastos": round(m["Gastos"], 2) or None, "Descripción": desc,
         })
+        salida.append(m)
     return salida
 
 
@@ -522,20 +583,33 @@ def anotar_en_planilla(cuenta, texto):
             celda.font = Font(bold=True, color="FFFFFF")
             celda.fill = PatternFill("solid", fgColor="1F3A5F")
         ws.freeze_panes = "A2"
-        for col, ancho in zip("ABCDEFGHIJ", (9, 11, 11, 40, 10, 14, 14, 16, 70, 18)):
-            ws.column_dimensions[col].width = ancho
-    i_det, i_cta = COLUMNAS.index("Detalle completo"), COLUMNAS.index("Cuenta")
-    ya = {(str(r[i_cta]), r[i_det]) for r in ws.iter_rows(min_row=2, values_only=True)}
+        for i, ancho in enumerate((8, 22, 7, 11, 11, 15, 22, 11, 13, 12, 16, 12, 16, 70, 16)):
+            ws.column_dimensions[chr(65 + i)].width = ancho
+    col = {c: i for i, c in enumerate(COLUMNAS)}
+
+    def clave(cta, sub, mon, comp, desc, neto):
+        return (str(cta), sub or "", mon or "", comp or "", desc or "",
+                None if neto is None else round(float(neto), 2))
+
+    ya = {clave(r[col["Cuenta"]], r[col["Subcuenta"]], r[col["Moneda"]], r[col["Comprobante"]],
+                r[col["Descripción"]], r[col["Neto"]]) for r in ws.iter_rows(min_row=2, values_only=True)}
     nuevos = 0
     ahora = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
     for m in separar_movimientos(texto):
-        if (cuenta, m["Detalle completo"]) in ya:
+        k = clave(cuenta, m["Subcuenta"], m["Moneda"], m["Comprobante"], m["Descripción"], m["Neto"])
+        if k in ya:
             continue
-        ya.add((cuenta, m["Detalle completo"]))
-        ws.append([cuenta, m["Fecha"], m["Fecha liq."], m["Movimiento"], m["Especie"], m["Cantidad"],
-                   m["Precio"], m["Importe"], m["Detalle completo"], ahora])
-        for col in "FGH":
-            ws[f"{col}{ws.max_row}"].number_format = "#,##0.00"
+        ya.add(k)
+        fila = [cuenta] + [m.get(c) for c in COLUMNAS[1:-1]] + [ahora]
+        for c in ("Fecha conc.", "Fecha liq."):
+            if fila[col[c]]:
+                fila[col[c]] = dt.datetime.strptime(fila[col[c]], "%d/%m/%Y").date()
+        ws.append(fila)
+        r = ws.max_row
+        for c in ("Cantidad", "Bruto", "Gastos", "Neto"):
+            ws.cell(r, col[c] + 1).number_format = "#,##0.00"
+        for c in ("Fecha conc.", "Fecha liq."):
+            ws.cell(r, col[c] + 1).number_format = "DD/MM/YYYY"
         nuevos += 1
     ws.auto_filter.ref = ws.dimensions
     wb.save(archivo)
