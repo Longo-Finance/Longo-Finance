@@ -349,10 +349,7 @@ def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
         destino.with_suffix(".txt").write_text(texto, encoding="utf-8")
     except Exception as e:
         print("No pude leer el texto del PDF:", e)
-    # líneas con fecha de concertación dentro del rango = movimientos
-    fechas = re.findall(r"\b(\d{2}/\d{2}/\d{4})\b", texto)
-    n = sum(1 for f in fechas if desde <= dt.datetime.strptime(f, "%d/%m/%Y").date() <= hasta)
-    return destino, n
+    return destino, texto
 
 
 def dietz(page, cuenta, desde, hasta):
@@ -389,6 +386,100 @@ def posicion(page, cuenta, al):
     return leer_tabla(page, espera=600)
 
 
+# ---------------------------------------------------------------- planilla de movimientos
+PLANILLA = "Movimientos Nasini.xlsx"
+COLUMNAS = ["Cuenta", "Fecha", "Fecha liq.", "Movimiento", "Especie", "Cantidad", "Precio", "Importe",
+            "Detalle completo", "Bajado el"]
+NUM = r"-?\(?\d{1,3}(?:\.\d{3})*(?:,\d+)?\)?|-?\d+(?:,\d+)?"
+
+
+def a_numero(t):
+    t = t.strip()
+    neg = t.startswith("-") or t.startswith("(")
+    t = t.strip("-()").replace(".", "").replace(",", ".")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return -v if neg else v
+
+
+def separar_movimientos(texto):
+    """Agrupa el texto del PDF en movimientos: cada uno empieza con una fecha dd/mm/aaaa;
+    las líneas siguientes sin fecha (p. ej. 's/KO' de un dividendo) se suman a su detalle."""
+    movs, actual = [], None
+    for linea in texto.splitlines():
+        linea = " ".join(linea.split())
+        if not linea:
+            continue
+        if re.match(r"^\d{2}/\d{2}/\d{4}\b", linea):
+            actual = [linea]
+            movs.append(actual)
+        elif actual is not None and not re.match(r"^(total|saldo|p[áa]gina|fecha)\b", linea, re.I):
+            actual.append(linea)
+        else:
+            actual = None
+    salida = []
+    for partes in movs:
+        primera = partes[0]
+        fechas = re.findall(r"\d{2}/\d{2}/\d{4}", primera)
+        tokens = re.sub(r"\d{2}/\d{2}/\d{4}", " ", primera).split()
+        nums = [t for t in tokens if re.fullmatch(NUM, t)]
+        texto_mov = " ".join(t for t in tokens if not re.fullmatch(NUM, t))
+        completo = " ".join(partes)
+        m_esp = re.search(r"\bs/\s*([A-Z0-9.]{2,10})", completo)
+        candidatos = [t for t in texto_mov.split()
+                      if re.fullmatch(r"[A-Z][A-Z0-9.]{1,9}", t) and t not in ("ARS", "USD", "MEP", "CCL")]
+        especie = m_esp.group(1) if m_esp else (candidatos[0] if candidatos else "")
+        valores = [a_numero(n) for n in nums]
+        salida.append({
+            "Fecha": fechas[0], "Fecha liq.": fechas[1] if len(fechas) > 1 else "",
+            "Movimiento": texto_mov[:80], "Especie": especie,
+            "Cantidad": valores[0] if len(valores) >= 3 else None,
+            "Precio": valores[1] if len(valores) >= 3 else None,
+            "Importe": valores[-1] if valores else None,
+            "Detalle completo": completo,
+        })
+    return salida
+
+
+def anotar_en_planilla(cuenta, texto):
+    """Agrega a la planilla los movimientos que todavía no estén. Devuelve cuántos agregó."""
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import Font, PatternFill
+    archivo = SALIDA / PLANILLA
+    if archivo.exists():
+        wb = load_workbook(archivo)
+        ws = wb.active
+    else:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Movimientos"
+        ws.append(COLUMNAS)
+        for celda in ws[1]:
+            celda.font = Font(bold=True, color="FFFFFF")
+            celda.fill = PatternFill("solid", fgColor="1F3A5F")
+        ws.freeze_panes = "A2"
+        for col, ancho in zip("ABCDEFGHIJ", (9, 11, 11, 40, 10, 14, 14, 16, 70, 18)):
+            ws.column_dimensions[col].width = ancho
+    i_det, i_cta = COLUMNAS.index("Detalle completo"), COLUMNAS.index("Cuenta")
+    ya = {(str(r[i_cta]), r[i_det]) for r in ws.iter_rows(min_row=2, values_only=True)}
+    nuevos = 0
+    ahora = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
+    for m in separar_movimientos(texto):
+        if (cuenta, m["Detalle completo"]) in ya:
+            continue
+        ya.add((cuenta, m["Detalle completo"]))
+        ws.append([cuenta, m["Fecha"], m["Fecha liq."], m["Movimiento"], m["Especie"], m["Cantidad"],
+                   m["Precio"], m["Importe"], m["Detalle completo"], ahora])
+        for col in "FGH":
+            ws[f"{col}{ws.max_row}"].number_format = "#,##0.00"
+        nuevos += 1
+    ws.auto_filter.ref = ws.dimensions
+    wb.save(archivo)
+    return nuevos
+
+
 # ---------------------------------------------------------------- corridas
 def leer_estado():
     f = SALIDA / "estado.json"
@@ -411,7 +502,8 @@ def diario(page, desde_forzado=None):
         desde = desde_forzado or (dt.date.fromisoformat(ultimos[c]) - dt.timedelta(days=1)
                                   if c in ultimos else hoy.replace(day=1) - dt.timedelta(days=1))
         try:
-            _, n = resumen_movimientos(page, c, desde, hoy, SALIDA / "movimientos" / f"{hoy:%Y-%m}")
+            _, texto = resumen_movimientos(page, c, desde, hoy, SALIDA / "movimientos" / f"{hoy:%Y-%m}")
+            n = anotar_en_planilla(c, texto)
             ultimos[c] = hoy.isoformat()
             resumen.append(f"{c}: {n}")
         except Exception as e:
@@ -419,8 +511,13 @@ def diario(page, desde_forzado=None):
             fallas.append(f"{c} ({str(e)[:60]})")
     estado["ultima_corrida"] = dt.datetime.now().isoformat(timespec="seconds")
     guardar_estado(estado)
-    avisar("Movimientos bajados · " + ", ".join(resumen) + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
+    avisar("Movimientos nuevos · " + ", ".join(resumen) + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
     return not fallas
+
+
+def anotar_mes(cuenta, pdf, texto):
+    anotar_en_planilla(cuenta, texto)   # por si algún día no corrió el diario
+    return pdf.name
 
 
 def mensual(page, mes):
@@ -433,7 +530,7 @@ def mensual(page, mes):
     datos, fallas = {}, []
     pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
              ("Resumen de cuentas (AN/AP)", "movimientos",
-              lambda c: str(resumen_movimientos(page, c, previo, fin, carpeta)[0].name))]
+              lambda c: anotar_mes(c, *resumen_movimientos(page, c, previo, fin, carpeta)))]
     for pantalla, clave, hacer in pasos:
         try:
             ir_a(page, pantalla)
