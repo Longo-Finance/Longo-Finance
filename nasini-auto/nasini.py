@@ -525,7 +525,7 @@ def separar_movimientos(texto):
             cerrar()
             if m:
                 if m.group(1):
-                    fc, fl = m.group(1), m.group(2)
+                    fl, fc = m.group(1), m.group(2)   # Nasini muestra liquidación y luego concertación
                 comp, desc = f"{m.group(3)} {m.group(4)}", m.group(5)
             elif m2:
                 comp, desc = f"#{m2.group(1)}", m2.group(2)
@@ -566,6 +566,10 @@ def separar_movimientos(texto):
             f = re.search(r"\d\d/\d\d/\d{4}", desc)      # p. ej. 'Diferencias diarias - [WTI] - 02/11/2026'
             if f:
                 m["Fecha conc."] = f.group(0)
+            else:
+                f = re.search(r"TR (20\d\d)(\d\d)(\d\d)", desc)   # 'Extracción - TR 20261125140506'
+                if f:
+                    m["Fecha conc."] = f"{f.group(3)}/{f.group(2)}/{f.group(1)}"
         if m["Neto"] == 0:
             m["Neto"] = 0.0
         esp = re.search(r"\[([A-Z0-9.]+)\]", desc) or re.search(r"\bs/\s*([A-Z0-9.]{2,10})\b", desc)
