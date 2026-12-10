@@ -19,7 +19,7 @@ Entra solo a Nasini todos los días hábiles a las 8:40, en **modo solo lectura*
 - **Lunes a viernes 8:40 (`diario`)**: para cada cuenta baja el "Resumen de cuentas → Movimientos detallado"
   desde la última corrida (PDF + texto) en `Nasini/movimientos/AAAA-MM/`. Así ningún movimiento se pierde.
 - **Primeros días de cada mes**: además baja los datos del informe del mes anterior (`mensual`):
-  Rentabilidad Dietz (sin "Actualizar cotizaciones"), posición valuada inicial y final y movimientos del mes,
+  Rentabilidad Dietz (sin "Actualizar cotizaciones") y movimientos del mes (las posiciones salen de IOL/Rava),
   en `Nasini/mensual/AAAA-MM/datos.json`.
 - Si la Mac tiene **Google Drive para escritorio**, la carpeta `Nasini` queda en *Mi unidad* (llega sola a Drive);
   si no, en `Documentos/Nasini`.

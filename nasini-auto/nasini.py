@@ -9,7 +9,7 @@ Comandos:
             la descarga diaria.
   diario    Lo que corre todos los días solo (sin ventana): baja los movimientos nuevos de cada
             cuenta (PDF + texto). Los primeros días del mes también corre 'mensual'.
-  mensual   Datos del informe de un mes (--mes 2026-11): Dietz, posición inicial y final, movimientos.
+  mensual   Datos del informe de un mes (--mes 2026-11): Dietz y movimientos.
 
 La contraseña nunca se escribe en un archivo: se lee del Llavero en cada corrida.
 Nunca usa "Cargar Órden", "Órd. y Op.", "Enviar" ni nada que opere: solo lee.
@@ -424,7 +424,7 @@ def diario(page, desde_forzado=None):
 
 
 def mensual(page, mes):
-    """Datos para el informe del mes 'AAAA-MM': Dietz, posición inicial y final, y movimientos del mes."""
+    """Datos para el informe del mes 'AAAA-MM': Dietz y movimientos del mes (las posiciones salen de IOL/Rava)."""
     ini = dt.date.fromisoformat(mes + "-01")
     fin = (ini + dt.timedelta(days=32)).replace(day=1)
     previo = ini - dt.timedelta(days=1)
@@ -432,8 +432,6 @@ def mensual(page, mes):
     carpeta.mkdir(parents=True, exist_ok=True)
     datos, fallas = {}, []
     pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
-             ("Consulta de posición valuada (AN/AP)", "pos_final", lambda c: posicion(page, c, fin)),
-             ("Consulta de posición valuada (AN/AP)", "pos_inicial", lambda c: posicion(page, c, previo)),
              ("Resumen de cuentas (AN/AP)", "movimientos",
               lambda c: str(resumen_movimientos(page, c, previo, fin, carpeta)[0].name))]
     for pantalla, clave, hacer in pasos:
