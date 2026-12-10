@@ -9,7 +9,7 @@ Comandos:
             la descarga diaria.
   diario    Lo que corre todos los días solo (sin ventana): baja los movimientos nuevos de cada
             cuenta (PDF + texto). Los primeros días del mes también corre 'mensual'.
-  mensual   Datos del informe de un mes (--mes 2026-11): Dietz y movimientos.
+  mensual   Datos del informe de un mes (--mes 2026-11): Dietz, movimientos y posiciones inicial y final.
 
 La contraseña nunca se escribe en un archivo: se lee del Llavero en cada corrida.
 Nunca usa "Cargar Órden", "Órd. y Op.", "Enviar" ni nada que opere: solo lee.
@@ -278,15 +278,15 @@ def campo(page, caption, espera=15):
         page.wait_for_timeout(500)
 
 
-def elegir(page, caption, texto, buscar=None):
+def elegir(page, caption, texto, buscar=None, exacto=False):
     """Combo de Vaadin: escribe y clickea la sugerencia que contiene 'buscar' (o 'texto')."""
     inp = campo(page, caption)
     inp.click()
     inp.press("ControlOrMeta+a")
     inp.press("Backspace")
     inp.type(texto, delay=60)
-    sug = page.locator(".v-filterselect-suggestpopup td >> visible=true").filter(
-        has_text=buscar or texto).first
+    patron = re.compile(r"^\s*" + re.escape(buscar or texto) + r"\s*$") if exacto else (buscar or texto)
+    sug = page.locator(".v-filterselect-suggestpopup td >> visible=true").filter(has_text=patron).first
     sug.wait_for(timeout=15000)
     sug.click()
     page.wait_for_timeout(800)
@@ -375,8 +375,8 @@ def guardar_diagnostico(page, nombre):
 
 
 # ---------------------------------------------------------------- consultas
-def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
-    """Resumen de cuentas → Movimientos detallado → Ver resumen. Guarda el PDF y su texto."""
+def bajar_resumen(page, cuenta, tipo, hasta, carpeta, nombre, desde=None, cotiz=None):
+    """Resumen de cuentas → tipo → Ver resumen. Guarda el PDF y su texto; devuelve (pdf, texto)."""
     urls = []
 
     def mirar(resp):
@@ -389,9 +389,12 @@ def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
     page.on("response", mirar)
     try:
         elegir(page, "Cuenta", cuenta, f"[{cuenta}]")
-        elegir(page, "Tipo de resumen", "Movimientos detallado", "Movimientos detallado")
+        elegir(page, "Tipo de resumen", tipo, tipo, exacto=True)
         poner_fecha(page, "Concertación hasta", hasta)
-        poner_fecha(page, "Detalle de movimientos desde", desde)
+        if desde:
+            poner_fecha(page, "Detalle de movimientos desde", desde)
+        if cotiz:
+            poner_fecha(page, "Usar otra fecha de cotizaciones", cotiz)
         urls.clear()
         boton(page, "Ver resumen")
         limite = dt.datetime.now() + dt.timedelta(seconds=180)
@@ -406,7 +409,7 @@ def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
     finally:
         page.remove_listener("response", mirar)
     carpeta.mkdir(parents=True, exist_ok=True)
-    destino = carpeta / f"movimientos_{cuenta}_{desde:%Y%m%d}-{hasta:%Y%m%d}.pdf"
+    destino = carpeta / nombre
     destino.write_bytes(pdf)
     texto = ""
     try:
@@ -416,6 +419,17 @@ def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
     except Exception as e:
         print("No pude leer el texto del PDF:", e)
     return destino, texto
+
+
+def resumen_movimientos(page, cuenta, desde, hasta, carpeta):
+    return bajar_resumen(page, cuenta, "Movimientos detallado", hasta, carpeta,
+                         f"movimientos_{cuenta}_{desde:%Y%m%d}-{hasta:%Y%m%d}.pdf", desde=desde)
+
+
+def resumen_posiciones(page, cuenta, al, carpeta):
+    """Tenencias valuadas a una fecha (con cotizaciones de esa fecha)."""
+    return bajar_resumen(page, cuenta, "Posiciones", al, carpeta,
+                         f"posiciones_{cuenta}_{al:%Y%m%d}.pdf", cotiz=al)[0].name
 
 
 def dietz(page, cuenta, desde, hasta):
@@ -666,7 +680,9 @@ def mensual(page, mes):
     datos, fallas = {}, []
     pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
              ("Resumen de cuentas (AN/AP)", "movimientos",
-              lambda c: anotar_mes(c, *resumen_movimientos(page, c, previo, fin, carpeta)))]
+              lambda c: anotar_mes(c, *resumen_movimientos(page, c, previo, fin, carpeta))),
+             ("Resumen de cuentas (AN/AP)", "posicion_inicial", lambda c: resumen_posiciones(page, c, previo, carpeta)),
+             ("Resumen de cuentas (AN/AP)", "posicion_final", lambda c: resumen_posiciones(page, c, fin, carpeta))]
     for pantalla, clave, hacer in pasos:
         try:
             ir_a(page, pantalla)
