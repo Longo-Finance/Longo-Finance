@@ -646,7 +646,7 @@ def guardar_estado(e):
 
 
 def diario(page, desde_forzado=None):
-    """Baja los movimientos nuevos de cada cuenta (desde la última corrida, con 1 día de solapamiento)."""
+    """Baja los movimientos nuevos de cada cuenta (con 1 día de solapamiento) y las posiciones del día."""
     hoy = dt.date.today()
     estado = leer_estado()
     ultimos = estado.setdefault("ultimo_dia", {})
@@ -663,10 +663,73 @@ def diario(page, desde_forzado=None):
         except Exception as e:
             guardar_diagnostico(page, f"mov-{c}")
             fallas.append(f"{c} ({str(e)[:60]})")
+    # posiciones del día, valuadas con el último cierre
+    cotiz = hoy - dt.timedelta(days=1)
+    while cotiz.weekday() >= 5:
+        cotiz -= dt.timedelta(days=1)
+    pos_ok, alertas = 0, []
+    for c in CUENTAS:
+        try:
+            _, texto = bajar_resumen(page, c, "Posiciones", hoy, SALIDA / "posiciones" / f"{hoy:%Y-%m}",
+                                     f"posiciones_{c}_{hoy:%Y%m%d}.pdf", cotiz=cotiz)
+            var = anotar_posicion(c, hoy, texto)
+            pos_ok += 1
+            if var is not None and abs(var) >= 5:
+                alertas.append(f"{c} {var:+.1f}%")
+        except Exception as e:
+            guardar_diagnostico(page, f"pos-{c}")
+            fallas.append(f"pos {c} ({str(e)[:60]})")
     estado["ultima_corrida"] = dt.datetime.now().isoformat(timespec="seconds")
+    estado["ultimo_ok"] = {"fecha": hoy.isoformat(), "movimientos": len(resumen), "posiciones": pos_ok,
+                           "cuentas": len(CUENTAS), "fallas": fallas}
     guardar_estado(estado)
-    avisar("Movimientos nuevos · " + ", ".join(resumen) + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
+    avisar(f"Nasini OK {len(resumen)}/{len(CUENTAS)} movimientos, {pos_ok}/{len(CUENTAS)} posiciones · nuevos: "
+           + ", ".join(resumen) + (" · Variación fuerte: " + ", ".join(alertas) if alertas else "")
+           + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
     return not fallas
+
+
+PLANILLA_POS = "Posiciones Nasini.xlsx"
+COLUMNAS_POS = ["Fecha", "Cuenta", "Patrimonio (ARS)", "Var. vs anterior %", "Activos (ARS)", "Deuda caución (ARS)",
+                "Pesos disponibles", "Dólares disponibles", "MEP", "Bajado el"]
+
+
+def anotar_posicion(cuenta, fecha, texto):
+    """Agrega (o reemplaza) la fila del día en la planilla de posiciones. Devuelve la variación % vs la fila anterior."""
+    import posiciones as P
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import Font, PatternFill
+    p = P.leer(texto)
+    mep = p["mep"] or 0
+    if p["total_ars"] is None:
+        raise RuntimeError("el resumen de posiciones no trae el total")
+    fx = lambda m: 1 if m == "ARS" else mep
+    activos = sum(P.valor_ars(it, mep) for it in p["items"])
+    deuda = -sum(d["valor"] * fx(d["moneda"]) for d in p["dinero"] if d["seccion"] == "Cauciones")
+    pesos = sum(d["valor"] for d in p["dinero"] if d["seccion"] == "Dinero" and d["moneda"] == "ARS")
+    dolares = sum(d["valor"] for d in p["dinero"] if d["seccion"] == "Dinero" and d["moneda"] != "ARS")
+    archivo = SALIDA / PLANILLA_POS
+    if archivo.exists():
+        wb = load_workbook(archivo); ws = wb.active
+    else:
+        wb = Workbook(); ws = wb.active; ws.title = "Posiciones"; ws.append(COLUMNAS_POS)
+        for celda in ws[1]:
+            celda.font = Font(bold=True, color="FFFFFF"); celda.fill = PatternFill("solid", fgColor="1F3A5F")
+        ws.freeze_panes = "A2"
+    filas = [r for r in ws.iter_rows(min_row=2) if str(r[1].value) == cuenta]
+    hoy_txt = fecha.strftime("%d/%m/%Y")
+    previas = [r for r in filas if r[0].value != hoy_txt]
+    anterior = previas[-1][2].value if previas else None
+    var = (p["total_ars"] / anterior - 1) * 100 if anterior else None
+    for r in filas:
+        if r[0].value == hoy_txt:
+            ws.delete_rows(r[0].row)
+    ws.append([hoy_txt, cuenta, round(p["total_ars"], 2), round(var, 2) if var is not None else None, round(activos, 2),
+               round(deuda, 2), round(pesos, 2), round(dolares, 2), mep or None, dt.datetime.now().strftime("%d/%m/%Y %H:%M")])
+    for col in "CEFGH":
+        ws[f"{col}{ws.max_row}"].number_format = "#,##0.00"
+    wb.save(archivo)
+    return var
 
 
 def anotar_mes(cuenta, pdf, texto):

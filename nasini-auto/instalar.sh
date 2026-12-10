@@ -10,6 +10,9 @@ python3 -m venv "$BASE/venv"
 "$BASE/venv/bin/pip" install --quiet --upgrade pip playwright pypdf openpyxl
 "$BASE/venv/bin/python" -m playwright install chromium
 cp "$AQUI/nasini.py" "$BASE/nasini.py"
+cp "$AQUI/posiciones.py" "$BASE/posiciones.py"
+echo "Para que la Mac se despierte sola de lunes a viernes 8:30 (te va a pedir la clave de la Mac):"
+sudo pmset repeat wakeorpoweron MTWRF 08:30:00 || echo "  (no se pudo programar el encendido; el resto funciona igual)"
 
 echo "2/3 Programando la corrida diaria (lunes a viernes 8:40)…"
 PLIST="$HOME/Library/LaunchAgents/com.longo.nasini.plist"
