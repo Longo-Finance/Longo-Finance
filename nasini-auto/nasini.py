@@ -44,19 +44,37 @@ def avisar(texto):
 
 def leer_clave():
     """Devuelve (usuario, contraseña) desde el Llavero."""
-    r = subprocess.run(["security", "find-generic-password", "-s", SERVICIO, "-g"],
+    r = subprocess.run(["security", "find-generic-password", "-s", SERVICIO],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        avisar("Falta la clave de Nasini en el Llavero: corré 'python3 nasini.py clave'.")
+        avisar("Falta la clave de Nasini en el Llavero: corré 'nasini.py clave'.")
         sys.exit(3)
-    usuario = re.search(r'"acct"<blob>="([^"]*)"', r.stdout).group(1)
+    m = re.search(r'"acct"<blob>=(?:0x([0-9A-Fa-f]+))?\s*"?([^"\n]*)', r.stdout)
+    usuario = bytes.fromhex(m.group(1)).decode("utf-8", "ignore") if (m and m.group(1)) else (m.group(2) if m else "")
+    usuario = limpiar(usuario)
+    if not usuario:
+        avisar("El usuario guardado de Nasini está vacío: corré 'nasini.py clave' de nuevo.")
+        sys.exit(3)
     pw = subprocess.run(["security", "find-generic-password", "-s", SERVICIO, "-w"],
                         capture_output=True, text=True).stdout.rstrip("\n")
     return usuario, pw
 
 
+def limpiar(texto):
+    """Saca flechas, espacios y caracteres invisibles que se cuelan al tipear."""
+    texto = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\^\[\[[A-D]", "", texto)
+    return re.sub(r"[\x00-\x1f\x7f\s]", "", texto)
+
+
 def guardar_clave():
-    usuario = input("Usuario de Nasini: ").strip()
+    usuario = limpiar(input("Usuario de Nasini (sin espacios, y Enter): "))
+    while not usuario:
+        usuario = limpiar(input("Usuario de Nasini: "))
+    # Borrar lo guardado antes (por si quedó un usuario mal escrito).
+    while subprocess.run(["security", "delete-generic-password", "-s", SERVICIO],
+                         capture_output=True).returncode == 0:
+        pass
+    print(f"Usuario: {usuario}")
     print("Ahora escribí la contraseña (no se ve mientras escribís) y repetila:")
     subprocess.run(["security", "add-generic-password", "-U", "-s", SERVICIO,
                     "-a", usuario, "-w"], check=True)  # -w al final: la pide sin que quede en el historial
