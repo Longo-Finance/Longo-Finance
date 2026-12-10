@@ -7,6 +7,8 @@ implementación, así que el link no cambia.
 ## Estructura
 - `apps-script/Codigo.gs` — precios (Rava), alertas de cheques, informes premarket, postmarket y semanal, y datos para la página.
 - `apps-script/Index.html` — la página.
+- `apps-script/CargaNasini.gs` — carga de un Resumen de Posiciones de Nasini (cantidades, efectivo, cauciones, cheques).
+- `tools/nasini_carga.py` — arma esa carga a partir de los PDF de Nasini (ver "Carga automática de resúmenes Nasini").
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
 
@@ -55,6 +57,23 @@ Dos agregados opcionales, que se activan en Apps Script → ⚙ Configuración d
 - `X_BEARER_TOKEN`: suma la sección "Lo que se dice en X" con los posteos más relevantes de las cuentas seguidas
   (requiere acceso a la API de X, que es pago). Las cuentas se cambian con la propiedad `X_CUENTAS`
   (lista separada por comas, por ejemplo `BCRAoficial,LuisCaputoAR,WSJmarkets`).
+
+## Carga automática de resúmenes Nasini
+1. Bajar del portal de Nasini el **resumen completo** (PDF) de cada cuenta y dejarlo en la carpeta de Drive **Resúmenes Nasini**
+   (al lado de la planilla).
+2. Una tarea programada de Claude (lunes a viernes, 13:43 y 19:43) busca los PDF nuevos, corre `tools/nasini_carga.py` contra la
+   planilla exportada, publica la carga en `main` y avisa con un resumen de lo que cambia. Los pasos están en `tools/TAREA_NASINI.md`.
+3. La planilla la aplica sola en el siguiente ciclo del disparador de precios (o desde Carteras → Cargar resumen Nasini).
+
+Qué hace la carga (solo en las cuentas del resumen): cantidades, precios Nasini, efectivo y cauciones pasan a ser los de Nasini; se
+agregan especies y cheques nuevos; se borran los cheques ya cobrados; se sacan de Movimientos las filas con fecha hasta la del
+resumen (ya incluidas) y el PPC que venía de Movimientos queda como PPC base. Antes guarda respaldos ocultos.
+Entre un resumen y otro, las operaciones se pueden seguir cargando a mano en Movimientos.
+
+A mano, desde una terminal con el repositorio:
+```bash
+python3 tools/nasini_carga.py --planilla carteras.xlsx resumen_11200.pdf resumen_11287.pdf
+```
 
 ## Notas
 - La planilla, los disparadores y los permisos de Google no se tocan con la publicación: solo cambia el código.
