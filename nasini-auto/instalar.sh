@@ -30,7 +30,11 @@ else
   "$BASE/venv/bin/python" "$BASE/nasini.py" clave
 fi
 
-if ls -d "$HOME/Library/CloudStorage"/GoogleDrive-*/"Mi unidad" "$HOME/Library/CloudStorage"/GoogleDrive-*/"My Drive" >/dev/null 2>&1; then
+DRIVE_OK=""
+for d in "$HOME/Library/CloudStorage"/GoogleDrive-*/"Mi unidad" "$HOME/Library/CloudStorage"/GoogleDrive-*/"My Drive"; do
+  [ -d "$d" ] && DRIVE_OK="$d"
+done
+if [ -n "$DRIVE_OK" ]; then
   echo "Google Drive para escritorio: OK (el archivo diario va a 'Mi unidad/Nasini automático')."
 else
   echo "ATENCIÓN: no encontré Google Drive para escritorio. Instalalo e iniciá sesión con la cuenta dueña de la planilla."
