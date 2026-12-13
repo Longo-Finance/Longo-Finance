@@ -1,6 +1,6 @@
 # Nasini automático (Mac)
 
-Entra solo a Nasini todos los días hábiles a las 8:40, en **modo solo lectura**, y deja los datos en
+Entra solo a Nasini todos los días hábiles a las 19:00 (después del cierre), en **modo solo lectura**, y deja los datos en
 `Documentos/Nasini`. La contraseña queda en el **Llavero** de la Mac (nunca en un archivo).
 
 ## Instalar (una sola vez)
@@ -16,7 +16,7 @@ Entra solo a Nasini todos los días hábiles a las 8:40, en **modo solo lectura*
    ```
 
 ## Qué hace solo
-- **Lunes a viernes 8:40 (`diario`)**: para cada cuenta baja el "Resumen de cuentas → Movimientos detallado"
+- **Lunes a viernes 19:00 (`diario`)**: para cada cuenta baja el "Resumen de cuentas → Movimientos detallado"
   desde la última corrida (PDF + texto) en `Nasini/movimientos/AAAA-MM/`. Así ningún movimiento se pierde.
 - **Primeros días de cada mes**: además baja los datos del informe del mes anterior (`mensual`):
   Rentabilidad Dietz (sin "Actualizar cotizaciones") y movimientos del mes (las posiciones salen de IOL/Rava),
@@ -36,6 +36,6 @@ Entra solo a Nasini todos los días hábiles a las 8:40, en **modo solo lectura*
 ## Avisos
 - Cuentas: lista `CUENTAS` al principio de `nasini.py`.
 - Si Nasini rechaza la clave o pide un código, **no reintenta** (para no bloquear la cuenta) y te avisa con una notificación.
-- La Mac tiene que estar prendida; si estaba dormida a las 8:40, corre apenas se despierta.
+- La Mac tiene que estar prendida; si estaba dormida a las 19:00, corre apenas se despierta.
 - Registro de cada corrida: `Documentos/Nasini/registro.log`.
 - Cambiar la clave: `… nasini.py clave`. Desinstalar: `launchctl unload ~/Library/LaunchAgents/com.longo.nasini.plist`.

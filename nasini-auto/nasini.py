@@ -650,7 +650,7 @@ def diario(page, desde_forzado=None):
     hoy = dt.date.today()
     estado = leer_estado()
     ultimos = estado.setdefault("ultimo_dia", {})
-    resumen, fallas = [], []
+    resumen, fallas, nuevos = [], [], {}
     ir_a(page, "Resumen de cuentas (AN/AP)")
     for c in CUENTAS:
         desde = desde_forzado or (dt.date.fromisoformat(ultimos[c]) - dt.timedelta(days=1)
@@ -658,13 +658,14 @@ def diario(page, desde_forzado=None):
         try:
             _, texto = resumen_movimientos(page, c, desde, hoy, SALIDA / "movimientos" / f"{hoy:%Y-%m}")
             n = anotar_en_planilla(c, texto)
+            nuevos[c] = n
             ultimos[c] = hoy.isoformat()
             resumen.append(f"{c}: {n}")
         except Exception as e:
             guardar_diagnostico(page, f"mov-{c}")
             fallas.append(f"{c} ({str(e)[:60]})")
-    # posiciones del día, valuadas con el último cierre
-    cotiz = hoy - dt.timedelta(days=1)
+    # posiciones del día: después del cierre (18 h) con los precios de hoy; antes, con el último cierre
+    cotiz = hoy if dt.datetime.now().hour >= 18 and hoy.weekday() < 5 else hoy - dt.timedelta(days=1)
     while cotiz.weekday() >= 5:
         cotiz -= dt.timedelta(days=1)
     pos_ok, alertas = 0, []
@@ -681,7 +682,8 @@ def diario(page, desde_forzado=None):
             fallas.append(f"pos {c} ({str(e)[:60]})")
     estado["ultima_corrida"] = dt.datetime.now().isoformat(timespec="seconds")
     estado["ultimo_ok"] = {"fecha": hoy.isoformat(), "movimientos": len(resumen), "posiciones": pos_ok,
-                           "cuentas": len(CUENTAS), "fallas": fallas}
+                           "cuentas": len(CUENTAS), "fallas": fallas,
+                           "movimientos_nuevos": nuevos, "precios_del": cotiz.isoformat()}
     guardar_estado(estado)
     avisar(f"Nasini OK {len(resumen)}/{len(CUENTAS)} movimientos, {pos_ok}/{len(CUENTAS)} posiciones · nuevos: "
            + ", ".join(resumen) + (" · Variación fuerte: " + ", ".join(alertas) if alertas else "")

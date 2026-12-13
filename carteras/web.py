@@ -53,7 +53,8 @@ def leer(texto):
             continue
         if not grupo:
             continue
-        if linea.startswith("[") or re.match(r"^(ARS|USD|USDC|USDL) \S+/\S+", linea):
+        sigue_echeq = buf and buf[0].startswith("[*") and not linea.startswith("[*")
+        if (linea.startswith("[") and not sigue_echeq) or re.match(r"^(ARS|USD|USDC|USDL) \S+/\S+", linea):
             buf = [linea]
         elif buf:
             buf.append(linea)
@@ -222,6 +223,47 @@ def main():
         print(cta, "general ARS", round(t.get("generalARS", 0)), "| suma ítems", round(sum(g[1] * (1 if m == "ARS" else (p["tc"]["val"] or 0)) for m, gs in p["s"].items() for g in gs)))
     for a in avisos:
         print("AVISO", a)
+    print(resumen_cierre(D))
+
+
+def resumen_cierre(D):
+    """Texto corto para el aviso del cierre: movimientos, patrimonio, aforo, ECHEQs y variaciones fuertes."""
+    tc, L = D["tc"], ["RESUMEN"]
+    hoy = dt.datetime.strptime(D["fecha"], "%d/%m/%Y").date()
+    por_cta = {}
+    for o in D["ops"]:
+        por_cta.setdefault(o["cta"], []).append(f'{o["tipo"]} {o["tk"]} {abs(o["q"]):,.0f}'.replace(",", "."))
+    for cta in D["pos"]:
+        L.append(f"{cta}: " + ("; ".join(por_cta[cta]) if cta in por_cta else "sin operaciones de títulos"))
+    tot = sum(p["tot"].get("generalARS", 0) for p in D["pos"].values())
+    L.append(f"Patrimonio total ARS {tot/1e6:,.1f} M (US$ {tot/tc/1e3:,.0f} K)".replace(",", "X").replace(".", ",").replace("X", "."))
+    for cta in ("11287", "11587"):
+        p = D["pos"].get(cta)
+        if not p:
+            continue
+        cau = bonos = 0.0
+        for mon, gs in p["s"].items():
+            fx = 1 if mon == "ARS" else tc
+            for g, gt, its in gs:
+                if g == "Cauciones" and mon == "ARS":
+                    cau -= gt
+                elif re.search("Títulos|Obligaciones", g):
+                    bonos += gt * fx
+        if bonos:
+            pct = cau / bonos * 100
+            lado = "ALERTA: sobre 90%" if pct > 90 else "bajo 80% (margen sin usar)" if pct < 80 else "en rango 80-90%"
+            L.append(f"Aforo {cta}: {pct:.1f}% {lado}")
+    vencen = []
+    for cta, p in D["pos"].items():
+        for gs in p["s"].values():
+            for g, gt, its in gs:
+                for it in its:
+                    if it[0].startswith("*") and len(it) > 9 and it[9]:
+                        v = dt.datetime.strptime(it[9], "%d/%m/%Y").date()
+                        if 0 <= (v - hoy).days <= 7:
+                            vencen.append(f"{cta} {it[2].split()[0]} vto {it[9][:5]} ${it[5]/1e6:.1f} M")
+    L.append("ECHEQs que vencen en 7 días: " + ("; ".join(vencen) if vencen else "ninguno"))
+    return "\n".join(L)
 
 
 if __name__ == "__main__":
