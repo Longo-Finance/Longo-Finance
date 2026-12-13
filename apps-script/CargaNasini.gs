@@ -366,7 +366,7 @@ function avisoNasini_(ss, C, plan) {
   if (!plan.fallas.length) return;
   alertaNasini_(ss, 'NAS-' + C.version, 'Nasini ' + fechaDmy_(C.fecha) + ': cuentas sin actualizar',
     plan.fallas.map(f => '- ' + f).join('\n') + '\n\nEsas cuentas quedaron con la posición anterior más los movimientos registrados. ' +
-    'Revisar el aviso de la Mac y la carpeta Documentos/Nasini/errores; se puede volver a correr nasini.py diario.',
+    'Revisar el aviso de la Mac y la carpeta de errores del robot (Application Support/nasini-auto/trabajo/errores); se puede volver a correr nasini.py diario.',
     [...new Set(plan.fallas.map(f => (f.match(/\d{5}/) || [''])[0]).filter(Boolean))].join(', '));
 }
 // En un día hábil, desde las 20:30, si todavía no llegó el archivo del día (y la carpeta ya existe).

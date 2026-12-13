@@ -3,7 +3,7 @@
 set -e
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 BASE="$HOME/Library/Application Support/nasini-auto"
-mkdir -p "$BASE" "$HOME/Documents/Nasini"
+mkdir -p "$BASE/trabajo"
 
 echo "1/3 Preparando Python y el navegador del programa…"
 python3 -m venv "$BASE/venv"
@@ -19,7 +19,7 @@ echo "2/3 Programando la corrida diaria (lunes a viernes 19:00, después del cie
 PLIST="$HOME/Library/LaunchAgents/com.longo.nasini.plist"
 mkdir -p "$HOME/Library/LaunchAgents"
 sed -e "s#__PY__#$BASE/venv/bin/python#" -e "s#__SCRIPT__#$BASE/nasini.py#" \
-    -e "s#__LOG__#$HOME/Documents/Nasini/registro.log#" "$AQUI/com.longo.nasini.plist" > "$PLIST"
+    -e "s#__LOG__#$BASE/registro.log#" "$AQUI/com.longo.nasini.plist" > "$PLIST"
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
 
@@ -35,9 +35,15 @@ for d in "$HOME/Library/CloudStorage"/GoogleDrive-*/"Mi unidad" "$HOME/Library/C
   [ -d "$d" ] && DRIVE_OK="$d"
 done
 if [ -n "$DRIVE_OK" ]; then
-  echo "Google Drive para escritorio: OK (el archivo diario va a 'Mi unidad/Nasini automático')."
+  echo "Google Drive para escritorio: OK (el archivo diario va a la carpeta 'Nasini automático';"
+  echo "  si no existe, se crea dentro de 'Longo Finance - Equipo')."
 else
   echo "ATENCIÓN: no encontré Google Drive para escritorio. Instalalo e iniciá sesión con la cuenta dueña de la planilla."
+fi
+
+if [ -d "$HOME/Documents/Nasini" ]; then
+  echo "La carpeta Documentos/Nasini ya no se usa (los archivos de trabajo quedan en $BASE/trabajo)."
+  echo "  Después de la primera corrida podés borrarla: así deja de aparecer en Drive, en 'Computadoras'."
 fi
 
 echo

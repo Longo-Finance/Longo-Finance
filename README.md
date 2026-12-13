@@ -65,6 +65,8 @@ Dos agregados opcionales, que se activan en Apps Script → ⚙ Configuración d
        → Drive: "Nasini automático/nasini_AAAAMMDD.json"   (la Mac borra los de más de 7 días)
 c/15'  Apps Script (disparador de precios) → si hay un archivo nuevo, lo aplica una vez
 ```
+La carpeta "Nasini automático" va dentro de "Longo Finance - Equipo" (también guarda `mensual/AAAA-MM/`, los datos del
+informe mensual). Se puede mover dentro de Drive sin tocar nada: la planilla la sigue por su identificador.
 Qué hace la carga (`CargaNasini.gs`), solo en las cuentas cuyo control dio bien (lo leído suma el "Total general" de Nasini):
 cantidades, precios Nasini, efectivo, cauciones y cheques pasan a ser los de Nasini; se agregan especies y cheques nuevos y se
 borran los cheques ya cobrados; las compras y ventas del día entran a Movimientos para el precio promedio y la fecha de compra,

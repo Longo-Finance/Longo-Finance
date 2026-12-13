@@ -29,26 +29,47 @@ BASE = Path.home() / "Library" / "Application Support" / "nasini-auto"
 PERFIL = BASE / "perfil"          # cookies del navegador propio del programa
 
 
-# Archivos de trabajo (PDF, textos, capturas de error, datos del mes): quedan en la Mac, no en Drive.
-SALIDA = Path(__import__("os").environ.get("NASINI_SALIDA") or (Path.home() / "Documents" / "Nasini")).expanduser()
-# En Drive va solo el archivo del día para la planilla, en una carpeta propia que se limpia sola.
+# Archivos de trabajo (PDF y textos del día, capturas de error, estado): quedan en la Mac, en una carpeta que no se
+# sube a Drive (Documentos sí se sube cuando está activa la copia de "Computadoras").
+SALIDA = Path(__import__("os").environ.get("NASINI_SALIDA") or (BASE / "trabajo")).expanduser()
+VIEJA_SALIDA = Path.home() / "Documents" / "Nasini"     # versiones anteriores guardaban acá
+# En Drive van solo el archivo del día para la planilla y los datos del informe mensual, en una carpeta propia
+# que se limpia sola. Puede estar en la raíz de "Mi unidad" o dentro de la carpeta del equipo.
 CARPETA_DRIVE = "Nasini automático"
+CARPETA_EQUIPO = "Longo Finance - Equipo"
 DIAS_DRIVE = 7          # días que se conservan los archivos diarios en Drive
 DIAS_TRABAJO = 30       # días que se conservan en la Mac los PDF y textos diarios y las capturas de error
 MESES_MENSUAL = 13      # meses que se conservan los datos del informe mensual
 
 
 def carpeta_drive():
-    """'Mi unidad/Nasini automático' de Google Drive para escritorio (None si Drive no está en la Mac)."""
+    """Carpeta 'Nasini automático' de Google Drive para escritorio (None si Drive no está en la Mac).
+
+    Usa la que ya exista: dentro de 'Longo Finance - Equipo', en la raíz de 'Mi unidad' o dentro de cualquier otra
+    carpeta de la raíz (así se la puede mover en Drive sin tocar nada). Si no existe, la crea dentro de la carpeta del
+    equipo, o en la raíz si esa carpeta no está. La planilla la sigue por su identificador, no por su ubicación."""
     import os
     if os.environ.get("NASINI_DRIVE"):
         return Path(os.environ["NASINI_DRIVE"]).expanduser()
     nube = Path.home() / "Library" / "CloudStorage"
     for d in sorted(nube.glob("GoogleDrive-*")) if nube.exists() else []:
-        for unidad in ("Mi unidad", "My Drive"):
-            if (d / unidad).is_dir():
-                return d / unidad / CARPETA_DRIVE
+        for nombre in ("Mi unidad", "My Drive"):
+            unidad = d / nombre
+            if not unidad.is_dir():
+                continue
+            equipo = unidad / CARPETA_EQUIPO
+            for candidata in [equipo / CARPETA_DRIVE, unidad / CARPETA_DRIVE] + sorted(unidad.glob("*/" + CARPETA_DRIVE)):
+                if candidata.is_dir():
+                    return candidata
+            return (equipo if equipo.is_dir() else unidad) / CARPETA_DRIVE
     return None
+
+
+def carpeta_mensual(mes=None):
+    """Datos del informe mensual: en Drive ('Nasini automático/mensual'), para que el informe se arme desde ahí."""
+    drive = carpeta_drive()
+    base = (drive / "mensual") if drive else (SALIDA / "mensual")
+    return base / mes if mes else base
 CUENTAS = ["11200", "11710", "11750", "11287", "11587", "11054"]  # sacar o agregar acá
 
 # Palabras que nunca se clickean (para no operar ni mandar nada).
@@ -591,6 +612,9 @@ def separar_movimientos(texto):
 # ---------------------------------------------------------------- corridas
 def leer_estado():
     f = SALIDA / "estado.json"
+    if not f.exists() and (VIEJA_SALIDA / "estado.json").exists():   # mudanza desde Documentos/Nasini
+        SALIDA.mkdir(parents=True, exist_ok=True)
+        f.write_bytes((VIEJA_SALIDA / "estado.json").read_bytes())
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 
@@ -703,10 +727,11 @@ def limpiar_archivos(hoy=None):
     for f in (SALIDA / "errores").glob("*") if (SALIDA / "errores").is_dir() else []:
         if f.is_file() and (hoy - dt.date.fromtimestamp(f.stat().st_mtime)).days > DIAS_TRABAJO:
             f.unlink(); borrados += 1
-    for d in (SALIDA / "mensual").glob("*") if (SALIDA / "mensual").is_dir() else []:
-        m = re.match(r"(\d{4})-(\d{2})$", d.name)
-        if m and d.is_dir() and mes(int(m.group(1)), int(m.group(2))) < mes(hoy.year, hoy.month) - MESES_MENSUAL:
-            shutil.rmtree(d); borrados += 1
+    for base in {SALIDA / "mensual", carpeta_mensual()}:
+        for d in base.glob("*") if base.is_dir() else []:
+            m = re.match(r"(\d{4})-(\d{2})$", d.name)
+            if m and d.is_dir() and mes(int(m.group(1)), int(m.group(2))) < mes(hoy.year, hoy.month) - MESES_MENSUAL:
+                shutil.rmtree(d); borrados += 1
     # Carpetas por mes que dejaban versiones anteriores de este programa (se conserva el mes actual y el anterior).
     for vieja in ("movimientos", "posiciones"):
         for d in (SALIDA / vieja).glob("*") if (SALIDA / vieja).is_dir() else []:
@@ -723,7 +748,7 @@ def mensual(page, mes):
     ini = dt.date.fromisoformat(mes + "-01")
     fin = (ini + dt.timedelta(days=32)).replace(day=1)
     previo = ini - dt.timedelta(days=1)
-    carpeta = SALIDA / "mensual" / mes
+    carpeta = carpeta_mensual(mes)
     carpeta.mkdir(parents=True, exist_ok=True)
     datos, fallas = {}, []
     pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
