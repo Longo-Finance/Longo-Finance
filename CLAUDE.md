@@ -7,3 +7,7 @@
 - Si se cambian disparadores (horarios) en `apps-script/Codigo.gs`, subir `VERSION_DISPARADORES`: el disparador de
   precios los reinstala solo en menos de 15 minutos, sin pasar por el menú de la planilla.
 - Textos de la app y de los informes en español rioplatense formal.
+- `nasini-auto/` e `informes/` corren en la Mac del dueño, no en Apps Script: un cambio ahí no se publica solo; hay que
+  avisarle que vuelva a correr `nasini-auto/instalar.sh` con la carpeta nueva. El formato del archivo diario
+  (`nasini-auto/carga.py`, `FORMATO`) y `NASINI_FORMATO` en `apps-script/CargaNasini.gs` tienen que coincidir.
+- No guardar en el repositorio datos de clientes (posiciones, cheques, movimientos): viajan solo por Drive.

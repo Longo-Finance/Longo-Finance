@@ -7,8 +7,9 @@ Comandos:
   explorar  Abre Nasini a la vista, se loguea solo y graba lo que la página pide al servidor
             mientras vos hacés a mano un "Resumen de cuentas". Con esa grabación se arma
             la descarga diaria.
-  diario    Lo que corre todos los días solo (sin ventana): baja los movimientos nuevos de cada
-            cuenta (PDF + texto). Los primeros días del mes también corre 'mensual'.
+  diario    Lo que corre todos los días solo (sin ventana): baja los movimientos nuevos y la posición de cada
+            cuenta y deja el archivo del día para la planilla en Drive ('Nasini automático/nasini_AAAAMMDD.json').
+            Los primeros días del mes también corre 'mensual'. Al final borra lo que ya no hace falta.
   mensual   Datos del informe de un mes (--mes 2026-11): Dietz, movimientos y posiciones inicial y final.
 
 La contraseña nunca se escribe en un archivo: se lee del Llavero en cada corrida.
@@ -28,20 +29,26 @@ BASE = Path.home() / "Library" / "Application Support" / "nasini-auto"
 PERFIL = BASE / "perfil"          # cookies del navegador propio del programa
 
 
-def _carpeta_salida():
-    """Si la Mac tiene Google Drive para escritorio, guarda en 'Mi unidad/Nasini' (así llega solo a Drive)."""
+# Archivos de trabajo (PDF, textos, capturas de error, datos del mes): quedan en la Mac, no en Drive.
+SALIDA = Path(__import__("os").environ.get("NASINI_SALIDA") or (Path.home() / "Documents" / "Nasini")).expanduser()
+# En Drive va solo el archivo del día para la planilla, en una carpeta propia que se limpia sola.
+CARPETA_DRIVE = "Nasini automático"
+DIAS_DRIVE = 7          # días que se conservan los archivos diarios en Drive
+DIAS_TRABAJO = 30       # días que se conservan en la Mac los PDF y textos diarios y las capturas de error
+MESES_MENSUAL = 13      # meses que se conservan los datos del informe mensual
+
+
+def carpeta_drive():
+    """'Mi unidad/Nasini automático' de Google Drive para escritorio (None si Drive no está en la Mac)."""
     import os
-    if os.environ.get("NASINI_SALIDA"):
-        return Path(os.environ["NASINI_SALIDA"]).expanduser()
+    if os.environ.get("NASINI_DRIVE"):
+        return Path(os.environ["NASINI_DRIVE"]).expanduser()
     nube = Path.home() / "Library" / "CloudStorage"
     for d in sorted(nube.glob("GoogleDrive-*")) if nube.exists() else []:
         for unidad in ("Mi unidad", "My Drive"):
             if (d / unidad).is_dir():
-                return d / unidad / "Nasini"
-    return Path.home() / "Documents" / "Nasini"
-
-
-SALIDA = _carpeta_salida()
+                return d / unidad / CARPETA_DRIVE
+    return None
 CUENTAS = ["11200", "11710", "11750", "11287", "11587", "11054"]  # sacar o agregar acá
 
 # Palabras que nunca se clickean (para no operar ni mandar nada).
@@ -466,10 +473,7 @@ def posicion(page, cuenta, al):
     return leer_tabla(page, espera=600)
 
 
-# ---------------------------------------------------------------- planilla de movimientos
-PLANILLA = "Movimientos Nasini.xlsx"
-COLUMNAS = ["Cuenta", "Subcuenta", "Moneda", "Fecha conc.", "Fecha liq.", "Comprobante", "Tipo", "Especie",
-            "Cantidad", "Precio / tasa", "Bruto", "Gastos", "Neto", "Descripción", "Bajado el"]
+# ---------------------------------------------------------------- lectura de movimientos
 IMPORTE = r"(-?[\d.]+,\d+)\s+([AD])"
 ENCABEZADO = re.compile(r"^(C\.U\.I\.T\.|I\.V\.A\.|ING\. BRUTOS|NASINI SA|Rosario,|Tel:|E-mail:|Web:|Resumen de cuenta$|"
                         r"Resumen de Movimientos detallado|Resumen emitido|Fecha:$|Dinero$|Detalle\s*Liquidaci|"
@@ -584,56 +588,6 @@ def separar_movimientos(texto):
     return salida
 
 
-def anotar_en_planilla(cuenta, texto):
-    """Agrega a la planilla los movimientos que todavía no estén. Devuelve cuántos agregó."""
-    from openpyxl import Workbook, load_workbook
-    from openpyxl.styles import Font, PatternFill
-    archivo = SALIDA / PLANILLA
-    if archivo.exists():
-        wb = load_workbook(archivo)
-        ws = wb.active
-    else:
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Movimientos"
-        ws.append(COLUMNAS)
-        for celda in ws[1]:
-            celda.font = Font(bold=True, color="FFFFFF")
-            celda.fill = PatternFill("solid", fgColor="1F3A5F")
-        ws.freeze_panes = "A2"
-        for i, ancho in enumerate((8, 22, 7, 11, 11, 15, 22, 11, 13, 12, 16, 12, 16, 70, 16)):
-            ws.column_dimensions[chr(65 + i)].width = ancho
-    col = {c: i for i, c in enumerate(COLUMNAS)}
-
-    def clave(cta, sub, mon, comp, desc, neto):
-        return (str(cta), sub or "", mon or "", comp or "", desc or "",
-                None if neto is None else round(float(neto), 2))
-
-    ya = {clave(r[col["Cuenta"]], r[col["Subcuenta"]], r[col["Moneda"]], r[col["Comprobante"]],
-                r[col["Descripción"]], r[col["Neto"]]) for r in ws.iter_rows(min_row=2, values_only=True)}
-    nuevos = 0
-    ahora = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
-    for m in separar_movimientos(texto):
-        k = clave(cuenta, m["Subcuenta"], m["Moneda"], m["Comprobante"], m["Descripción"], m["Neto"])
-        if k in ya:
-            continue
-        ya.add(k)
-        fila = [cuenta] + [m.get(c) for c in COLUMNAS[1:-1]] + [ahora]
-        for c in ("Fecha conc.", "Fecha liq."):
-            if fila[col[c]]:
-                fila[col[c]] = dt.datetime.strptime(fila[col[c]], "%d/%m/%Y").date()
-        ws.append(fila)
-        r = ws.max_row
-        for c in ("Cantidad", "Bruto", "Gastos", "Neto"):
-            ws.cell(r, col[c] + 1).number_format = "#,##0.00"
-        for c in ("Fecha conc.", "Fecha liq."):
-            ws.cell(r, col[c] + 1).number_format = "DD/MM/YYYY"
-        nuevos += 1
-    ws.auto_filter.ref = ws.dimensions
-    wb.save(archivo)
-    return nuevos
-
-
 # ---------------------------------------------------------------- corridas
 def leer_estado():
     f = SALIDA / "estado.json"
@@ -646,97 +600,122 @@ def guardar_estado(e):
 
 
 def diario(page, desde_forzado=None):
-    """Baja los movimientos nuevos de cada cuenta (con 1 día de solapamiento) y las posiciones del día."""
+    """Baja los movimientos nuevos de cada cuenta (con 1 día de solapamiento) y la posición del día, y deja en Drive
+    el archivo que lee la planilla."""
+    import carga
     hoy = dt.date.today()
     estado = leer_estado()
     ultimos = estado.setdefault("ultimo_dia", {})
-    resumen, fallas, nuevos = [], [], {}
+    fallas, movs, textos_pos = [], {}, {}
+    trabajo = SALIDA / "diario" / f"{hoy:%Y-%m-%d}"
     ir_a(page, "Resumen de cuentas (AN/AP)")
     for c in CUENTAS:
         desde = desde_forzado or (dt.date.fromisoformat(ultimos[c]) - dt.timedelta(days=1)
-                                  if c in ultimos else hoy.replace(day=1) - dt.timedelta(days=1))
+                                  if c in ultimos else hoy - dt.timedelta(days=7))
         try:
-            _, texto = resumen_movimientos(page, c, desde, hoy, SALIDA / "movimientos" / f"{hoy:%Y-%m}")
-            n = anotar_en_planilla(c, texto)
-            nuevos[c] = n
-            ultimos[c] = hoy.isoformat()
-            resumen.append(f"{c}: {n}")
+            _, texto = resumen_movimientos(page, c, desde, hoy, trabajo)
+            movs[c] = separar_movimientos(texto)
         except Exception as e:
             guardar_diagnostico(page, f"mov-{c}")
-            fallas.append(f"{c} ({str(e)[:60]})")
-    # posiciones del día: después del cierre (18 h) con los precios de hoy; antes, con el último cierre
+            fallas.append(f"movimientos {c} ({str(e)[:60]})")
+    # Posición del día: después del cierre (18 h) con los precios de hoy; antes, con el último cierre.
     cotiz = hoy if dt.datetime.now().hour >= 18 and hoy.weekday() < 5 else hoy - dt.timedelta(days=1)
     while cotiz.weekday() >= 5:
         cotiz -= dt.timedelta(days=1)
-    pos_ok, alertas = 0, []
     for c in CUENTAS:
         try:
-            _, texto = bajar_resumen(page, c, "Posiciones", hoy, SALIDA / "posiciones" / f"{hoy:%Y-%m}",
-                                     f"posiciones_{c}_{hoy:%Y%m%d}.pdf", cotiz=cotiz)
-            var = anotar_posicion(c, hoy, texto)
-            pos_ok += 1
-            if var is not None and abs(var) >= 5:
-                alertas.append(f"{c} {var:+.1f}%")
+            _, texto = bajar_resumen(page, c, "Posiciones", hoy, trabajo, f"posiciones_{c}_{hoy:%Y%m%d}.pdf", cotiz=cotiz)
+            if not texto:
+                raise RuntimeError("no se pudo leer el texto del PDF")
+            textos_pos[c] = texto
         except Exception as e:
             guardar_diagnostico(page, f"pos-{c}")
-            fallas.append(f"pos {c} ({str(e)[:60]})")
+            fallas.append(f"posiciones {c} ({str(e)[:60]})")
+
+    C = carga.armar(textos_pos, movs, hoy, fallas)
+    destino = guardar_carga(C, hoy)
+    for c in movs:   # la próxima corrida arranca desde acá (si bajó los movimientos)
+        ultimos[c] = hoy.isoformat()
+
+    # Aviso: cuentas listas, movimientos y variaciones fuertes del patrimonio contra la corrida anterior.
+    patrimonio = estado.setdefault("patrimonio", {})
+    fuertes, ok = [], 0
+    for c, r in C["cuentas"].items():
+        total = r["control"]["total_nasini"]
+        if r["control"]["ok"]:
+            ok += 1
+        if total and patrimonio.get(c):
+            var = (total / patrimonio[c] - 1) * 100
+            if abs(var) >= 5:
+                fuertes.append(f"{c} {var:+.1f}%")
+        if total:
+            patrimonio[c] = total
+    nuevos = sum(len(v) for v in movs.values())
     estado["ultima_corrida"] = dt.datetime.now().isoformat(timespec="seconds")
-    estado["ultimo_ok"] = {"fecha": hoy.isoformat(), "movimientos": len(resumen), "posiciones": pos_ok,
-                           "cuentas": len(CUENTAS), "fallas": fallas,
-                           "movimientos_nuevos": nuevos, "precios_del": cotiz.isoformat()}
+    estado["ultimo_ok"] = {"fecha": hoy.isoformat(), "cuentas_ok": ok, "cuentas": len(CUENTAS), "movimientos": nuevos,
+                           "fallas": C["fallas"], "archivo": str(destino) if destino else None, "precios_del": cotiz.isoformat()}
     guardar_estado(estado)
-    avisar(f"Nasini OK {len(resumen)}/{len(CUENTAS)} movimientos, {pos_ok}/{len(CUENTAS)} posiciones · nuevos: "
-           + ", ".join(resumen) + (" · Variación fuerte: " + ", ".join(alertas) if alertas else "")
-           + (" · FALLÓ " + "; ".join(fallas) if fallas else ""))
-    return not fallas
+    avisar(f"Nasini: {ok}/{len(CUENTAS)} cuentas para la planilla, {nuevos} movimientos"
+           + ("" if destino else " · NO SE PUDO GUARDAR EN DRIVE")
+           + (" · Variación fuerte: " + ", ".join(fuertes) if fuertes else "")
+           + (" · FALLÓ " + "; ".join(C["fallas"]) if C["fallas"] else ""))
+    return not C["fallas"] and bool(destino)
 
 
-PLANILLA_POS = "Posiciones Nasini.xlsx"
-COLUMNAS_POS = ["Fecha", "Cuenta", "Patrimonio (ARS)", "Var. vs anterior %", "Activos (ARS)", "Deuda caución (ARS)",
-                "Pesos disponibles", "Dólares disponibles", "MEP", "Bajado el"]
+def guardar_carga(C, fecha):
+    """Escribe nasini_AAAAMMDD.json en la carpeta de Drive (y una copia en la Mac). Devuelve la ruta de Drive o None."""
+    texto = json.dumps(C, ensure_ascii=False, separators=(",", ":"))
+    local = SALIDA / "diario" / f"{fecha:%Y-%m-%d}" / f"nasini_{fecha:%Y%m%d}.json"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(texto, encoding="utf-8")
+    drive = carpeta_drive()
+    if drive is None:
+        print("No encontré Google Drive para escritorio en la Mac: el archivo quedó solo en", local)
+        return None
+    drive.mkdir(parents=True, exist_ok=True)
+    tmp = drive / f".nasini_{fecha:%Y%m%d}.tmp"
+    tmp.write_text(texto, encoding="utf-8")
+    final = drive / f"nasini_{fecha:%Y%m%d}.json"
+    tmp.replace(final)      # aparece completo de una vez (Drive no sube un archivo a medio escribir)
+    return final
 
 
-def anotar_posicion(cuenta, fecha, texto):
-    """Agrega (o reemplaza) la fila del día en la planilla de posiciones. Devuelve la variación % vs la fila anterior."""
-    import posiciones as P
-    from openpyxl import Workbook, load_workbook
-    from openpyxl.styles import Font, PatternFill
-    p = P.leer(texto)
-    mep = p["mep"] or 0
-    if p["total_ars"] is None:
-        raise RuntimeError("el resumen de posiciones no trae el total")
-    fx = lambda m: 1 if m == "ARS" else mep
-    activos = sum(P.valor_ars(it, mep) for it in p["items"])
-    deuda = -sum(d["valor"] * fx(d["moneda"]) for d in p["dinero"] if d["seccion"] == "Cauciones")
-    pesos = sum(d["valor"] for d in p["dinero"] if d["seccion"] == "Dinero" and d["moneda"] == "ARS")
-    dolares = sum(d["valor"] for d in p["dinero"] if d["seccion"] == "Dinero" and d["moneda"] != "ARS")
-    archivo = SALIDA / PLANILLA_POS
-    if archivo.exists():
-        wb = load_workbook(archivo); ws = wb.active
-    else:
-        wb = Workbook(); ws = wb.active; ws.title = "Posiciones"; ws.append(COLUMNAS_POS)
-        for celda in ws[1]:
-            celda.font = Font(bold=True, color="FFFFFF"); celda.fill = PatternFill("solid", fgColor="1F3A5F")
-        ws.freeze_panes = "A2"
-    filas = [r for r in ws.iter_rows(min_row=2) if str(r[1].value) == cuenta]
-    hoy_txt = fecha.strftime("%d/%m/%Y")
-    previas = [r for r in filas if r[0].value != hoy_txt]
-    anterior = previas[-1][2].value if previas else None
-    var = (p["total_ars"] / anterior - 1) * 100 if anterior else None
-    for r in filas:
-        if r[0].value == hoy_txt:
-            ws.delete_rows(r[0].row)
-    ws.append([hoy_txt, cuenta, round(p["total_ars"], 2), round(var, 2) if var is not None else None, round(activos, 2),
-               round(deuda, 2), round(pesos, 2), round(dolares, 2), mep or None, dt.datetime.now().strftime("%d/%m/%Y %H:%M")])
-    for col in "CEFGH":
-        ws[f"{col}{ws.max_row}"].number_format = "#,##0.00"
-    wb.save(archivo)
-    return var
-
-
-def anotar_mes(cuenta, pdf, texto):
-    anotar_en_planilla(cuenta, texto)   # por si algún día no corrió el diario
-    return pdf.name
+def limpiar_archivos(hoy=None):
+    """Borra lo que ya no hace falta: archivos diarios de Drive (más de DIAS_DRIVE días), PDF/textos diarios y
+    capturas de error en la Mac (más de DIAS_TRABAJO días) y datos mensuales viejos (más de MESES_MENSUAL meses)."""
+    import shutil
+    hoy = hoy or dt.date.today()
+    mes = lambda a, m: a * 12 + m - 1
+    borrados = 0
+    drive = carpeta_drive()
+    if drive and drive.is_dir():
+        for f in drive.iterdir():
+            m = re.match(r"\.?nasini_(\d{8})\.(json|tmp)$", f.name)
+            if m and (hoy - dt.datetime.strptime(m.group(1), "%Y%m%d").date()).days > DIAS_DRIVE:
+                f.unlink(); borrados += 1
+    for d in (SALIDA / "diario").glob("*") if (SALIDA / "diario").is_dir() else []:
+        try:
+            viejo = (hoy - dt.date.fromisoformat(d.name)).days > DIAS_TRABAJO
+        except ValueError:
+            continue
+        if viejo and d.is_dir():
+            shutil.rmtree(d); borrados += 1
+    for f in (SALIDA / "errores").glob("*") if (SALIDA / "errores").is_dir() else []:
+        if f.is_file() and (hoy - dt.date.fromtimestamp(f.stat().st_mtime)).days > DIAS_TRABAJO:
+            f.unlink(); borrados += 1
+    for d in (SALIDA / "mensual").glob("*") if (SALIDA / "mensual").is_dir() else []:
+        m = re.match(r"(\d{4})-(\d{2})$", d.name)
+        if m and d.is_dir() and mes(int(m.group(1)), int(m.group(2))) < mes(hoy.year, hoy.month) - MESES_MENSUAL:
+            shutil.rmtree(d); borrados += 1
+    # Carpetas por mes que dejaban versiones anteriores de este programa (se conserva el mes actual y el anterior).
+    for vieja in ("movimientos", "posiciones"):
+        for d in (SALIDA / vieja).glob("*") if (SALIDA / vieja).is_dir() else []:
+            m = re.match(r"(\d{4})-(\d{2})$", d.name)
+            if m and d.is_dir() and mes(int(m.group(1)), int(m.group(2))) < mes(hoy.year, hoy.month) - 1:
+                shutil.rmtree(d); borrados += 1
+    if borrados:
+        print(f"Limpieza: {borrados} archivos o carpetas viejas borradas.")
+    return borrados
 
 
 def mensual(page, mes):
@@ -749,7 +728,7 @@ def mensual(page, mes):
     datos, fallas = {}, []
     pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
              ("Resumen de cuentas (AN/AP)", "movimientos",
-              lambda c: anotar_mes(c, *resumen_movimientos(page, c, previo, fin, carpeta))),
+              lambda c: resumen_movimientos(page, c, previo, fin, carpeta)[0].name),
              ("Resumen de cuentas (AN/AP)", "posicion_inicial", lambda c: resumen_posiciones(page, c, previo, carpeta)),
              ("Resumen de cuentas (AN/AP)", "posicion_final", lambda c: resumen_posiciones(page, c, fin, carpeta))]
     for pantalla, clave, hacer in pasos:
@@ -807,6 +786,10 @@ def main():
                 mes = (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
                 if dt.date.today().day <= 5 and not leer_estado().get("mensual_hecho", {}).get(mes):
                     ok = mensual(page, mes) and ok
+                try:
+                    limpiar_archivos()
+                except Exception as e:
+                    print("No se pudo limpiar:", e)
                 sys.exit(0 if ok else 1)
         finally:
             try:

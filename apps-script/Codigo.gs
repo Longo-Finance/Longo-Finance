@@ -8,6 +8,8 @@
  *   fuera de esas franjas no hace nada) y generarSemanal() lunes 8:00:
  *   arman los informes con datos públicos (Rava, TradingView, DolarApi, ArgentinaDatos), diarios y portales (Ámbito, Infobae,
  *   El Cronista, iProfesional, La Nación, CNBC, MarketWatch, Yahoo Finance, Google Noticias) y, si están configurados, X y la portada con Claude.
+ * - Nasini: la Mac deja cada día hábil a las 19:00 un archivo en Drive (carpeta "Nasini automático") con la posición y los
+ *   movimientos de cada cuenta; el disparador de precios lo aplica solo (CargaNasini.gs).
  * - doGet(): sirve la página web (Portfolio, Alertas e Informes).
  *
  * No envía mails. Instalación: menú Carteras → "Instalar automatizaciones" (una sola vez).
@@ -27,7 +29,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Carteras')
     .addItem('Actualizar precios ahora', 'actualizarPreciosAhora')
     .addItem('Revisar alertas ahora', 'revisarAlertasAhora')
-    .addItem('Cargar resumen Nasini', 'cargarResumenNasini')
+    .addItem('Cargar posiciones de Nasini ahora', 'cargarResumenNasini')
     .addItem('Actualizar pagos de bonos (renta y amortización)', 'pagosBonosAhora')
     .addSeparator()
     .addItem('Generar informe premarket', 'premarketAhora')

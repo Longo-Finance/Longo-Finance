@@ -11,7 +11,8 @@ python3 -m venv "$BASE/venv"
 "$BASE/venv/bin/python" -m playwright install chromium
 cp "$AQUI/nasini.py" "$BASE/nasini.py"
 cp "$AQUI/posiciones.py" "$BASE/posiciones.py"
-echo "Para que la Mac se despierte sola de lunes a viernes 8:30 (te va a pedir la clave de la Mac):"
+cp "$AQUI/carga.py" "$BASE/carga.py"
+echo "Para que la Mac se despierte sola de lunes a viernes 18:50 (te va a pedir la clave de la Mac):"
 sudo pmset repeat wakeorpoweron MTWRF 18:50:00 || echo "  (no se pudo programar el encendido; el resto funciona igual)"
 
 echo "2/3 Programando la corrida diaria (lunes a viernes 19:00, después del cierre)…"
@@ -27,6 +28,12 @@ if security find-generic-password -s nasini-auto >/dev/null 2>&1; then
 else
   echo "3/3 Guardando tu clave de Nasini en el Llavero…"
   "$BASE/venv/bin/python" "$BASE/nasini.py" clave
+fi
+
+if ls -d "$HOME/Library/CloudStorage"/GoogleDrive-*/"Mi unidad" "$HOME/Library/CloudStorage"/GoogleDrive-*/"My Drive" >/dev/null 2>&1; then
+  echo "Google Drive para escritorio: OK (el archivo diario va a 'Mi unidad/Nasini automático')."
+else
+  echo "ATENCIÓN: no encontré Google Drive para escritorio. Instalalo e iniciá sesión con la cuenta dueña de la planilla."
 fi
 
 echo
