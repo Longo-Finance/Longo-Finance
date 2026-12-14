@@ -689,7 +689,7 @@ function renderAlertas(){
   </div>
   <div class="grid3" style="grid-template-columns:2fr 1fr">
     <div>
-      <div class="card"><div class="ct">Acreditaciones de cheques y avisos <span class="hint">Cheques 09:00 h · Nasini 19:00 h</span></div>
+      <div class="card"><div class="ct">Acreditaciones de cheques y avisos <span class="hint">Cheques 09:00 h · Nasini 18:00 h</span></div>
         <div class="alerts" style="max-height:none">${D.alertas.length?D.alertas.map(x=>`<div class="alert ${x.fecha&&dKey(x.fecha)===hoy?'pos':''}"><b>${esc(x.titulo)}</b><span>${x.fecha?esc(dmy(x.fecha)+' '+hhmm(x.fecha)):''}${x.cuentas?' · Cta. '+esc(x.cuentas):''}${x.monto?' · '+esc(fA(x.monto)):''}</span><pre class="adet">${esc(x.detalle)}</pre></div>`).join(''):`<div class="note">No hay alertas registradas. La primera alerta se generará el día de la próxima acreditación${nx?' ('+esc(wd(nx.acred)+' '+dmy(nx.acred).slice(0,5))+')':''}.</div>`}</div></div>
       <div class="card"><div class="ct">Alertas para decidir <span class="hint">Calculadas con precios vigentes</span></div><div class="alerts" style="max-height:none">${dec.map(x=>`<div class="alert ${x[0]}"><b>${esc(x[1])}</b><span>${esc(x[2])}</span></div>`).join('')||'<div class="note">Sin alertas.</div>'}</div></div>
     </div>

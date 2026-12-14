@@ -8,7 +8,7 @@
  *   fuera de esas franjas no hace nada) y generarSemanal() lunes 8:00:
  *   arman los informes con datos públicos (Rava, TradingView, DolarApi, ArgentinaDatos), diarios y portales (Ámbito, Infobae,
  *   El Cronista, iProfesional, La Nación, CNBC, MarketWatch, Yahoo Finance, Google Noticias) y, si están configurados, X y la portada con Claude.
- * - Nasini: la Mac deja cada día hábil a las 19:00 un archivo en Drive (carpeta "Nasini automático") con la posición y los
+ * - Nasini: la Mac deja cada día hábil a las 18:00 un archivo en Drive (carpeta "Nasini automático") con la posición y los
  *   movimientos de cada cuenta; el disparador de precios lo aplica solo (CargaNasini.gs).
  * - doGet(): sirve la página web (Portfolio, Alertas e Informes).
  *

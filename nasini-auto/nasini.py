@@ -642,8 +642,8 @@ def diario(page, desde_forzado=None):
         except Exception as e:
             guardar_diagnostico(page, f"mov-{c}")
             fallas.append(f"movimientos {c} ({str(e)[:60]})")
-    # Posición del día: después del cierre (18 h) con los precios de hoy; antes, con el último cierre.
-    cotiz = hoy if dt.datetime.now().hour >= 18 and hoy.weekday() < 5 else hoy - dt.timedelta(days=1)
+    # Posición del día: después del cierre (17 h) con los precios de hoy; antes, con el último cierre.
+    cotiz = hoy if dt.datetime.now().hour >= 17 and hoy.weekday() < 5 else hoy - dt.timedelta(days=1)
     while cotiz.weekday() >= 5:
         cotiz -= dt.timedelta(days=1)
     for c in CUENTAS:

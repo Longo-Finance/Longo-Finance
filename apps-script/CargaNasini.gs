@@ -1,7 +1,7 @@
 /**
  * Carga diaria de Nasini en la planilla, sin pasos a mano.
  *
- * Todos los días hábiles a las 19:00 la Mac (nasini-auto/nasini.py) entra a Nasini en modo lectura, baja la posición y los
+ * Todos los días hábiles a las 18:00 la Mac (nasini-auto/nasini.py) entra a Nasini en modo lectura, baja la posición y los
  * movimientos de cada cuenta y deja un archivo en Google Drive: carpeta "Nasini automático", archivo nasini_AAAAMMDD.json
  * (la Mac borra los de más de 7 días). El disparador de precios (cada 15 minutos) llama a cargarNasiniPendiente_(): si hay un
  * archivo nuevo, lo aplica una sola vez.
@@ -16,14 +16,14 @@
  * - Config: fecha de tenencias (B7, solo si se cargaron todas las cuentas) y MEP Nasini (B3).
  * - Hojas de consulta: "Movimientos Nasini" (todos los movimientos, sin duplicados) y "Patrimonio Nasini" (total por cuenta y día).
  * Antes de escribir guarda respaldos ocultos "Respaldo …" (se conservan los de las últimas 3 cargas).
- * Si una cuenta no pasa el control, o si en un día hábil a las 20:30 todavía no llegó el archivo, deja un aviso en Alertas.
+ * Si una cuenta no pasa el control, o si en un día hábil a las 19:30 todavía no llegó el archivo, deja un aviso en Alertas.
  *
  * Menú Carteras → "Cargar posiciones de Nasini ahora": vuelve a aplicar el último archivo (y la primera vez pide el permiso
  * para leer Drive).
  */
 const NASINI_CARPETA = 'Nasini automático';
 const NASINI_FORMATO = 1;
-const NASINI_AVISO_FALTA = 20 * 60 + 30;   // minutos: hora desde la que se avisa si no llegó el archivo del día
+const NASINI_AVISO_FALTA = 19 * 60 + 30;   // minutos: hora desde la que se avisa si no llegó el archivo del día
 const NASINI_RESPALDOS = 3;                // cargas cuyos respaldos ocultos se conservan
 const HOJA_MOV_NASINI = 'Movimientos Nasini';
 const ENC_MOV_NASINI = ['Cuenta', 'Fecha conc.', 'Fecha liq.', 'Comprobante', 'Tipo', 'Especie', 'Cantidad', 'Precio / tasa', 'Moneda',
@@ -369,7 +369,7 @@ function avisoNasini_(ss, C, plan) {
     'Revisar el aviso de la Mac y la carpeta de errores del robot (Application Support/nasini-auto/trabajo/errores); se puede volver a correr nasini.py diario.',
     [...new Set(plan.fallas.map(f => (f.match(/\d{5}/) || [''])[0]).filter(Boolean))].join(', '));
 }
-// En un día hábil, desde las 20:30, si todavía no llegó el archivo del día (y la carpeta ya existe).
+// En un día hábil, desde las 19:30, si todavía no llegó el archivo del día (y la carpeta ya existe).
 function avisarSiFalta_(ss, ultimaFecha, todos) {
   const ahora = new Date(), min = +Utilities.formatDate(ahora, TZ, 'H') * 60 + +Utilities.formatDate(ahora, TZ, 'm'), hoy = hoyK_();
   if (!diaHabil_() || min < NASINI_AVISO_FALTA || ultimaFecha >= hoy || todos.some(x => x.fecha === hoy)) return;
