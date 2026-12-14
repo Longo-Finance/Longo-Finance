@@ -30,6 +30,11 @@ implementación, así que el link no cambia.
      - `DEPLOYMENT_ID`: Apps Script → Implementar → Gestionar implementaciones → ID de la implementación de la app web.
 4. GitHub → **Actions → Publicar en Apps Script → Run workflow** para probar.
 
+## Informe semanal (presentación)
+Se ve como una presentación compacta de 4 diapositivas 16:9: resumen (resultado, claves y mercado), carteras (resultado por
+cuenta y especies que más sumaron y restaron), mercados (riesgo país, MEP y el mundo) y agenda con titulares. Se navega con los botones, las flechas del teclado o deslizando el dedo;
+tiene pantalla completa e "Imprimir / PDF" genera una página por diapositiva. En el teléfono las diapositivas se apilan.
+
 ## Informes premarket y postmarket (estilo diario)
 Cada informe arma una portada (titular, bajada, claves del día y mapa de mercados), las noticias del día con resumen e imagen
 (Ámbito, Infobae, El Cronista, La Nación, CNBC, MarketWatch, Yahoo Finance y Google Noticias para las empresas en cartera),
