@@ -88,7 +88,7 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
-  sincronizarDisparadores_(); try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
+  sincronizarDisparadores_(); try { hojaBalances_(SpreadsheetApp.getActive()); } catch (e) { /* sin acceso */ } try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
@@ -1241,7 +1241,8 @@ function armarSemanal_(ss) {
 
 function informesParaWeb_(ss) {
   const sh = ss.getSheetByName('Informes');
-  const out = { premarket: null, postmarket: null, semanales: [] };
+  const out = { premarket: null, postmarket: null, semanales: [], balances: null };
+  try { out.balances = balancesParaWeb_(ss); } catch (e) { console.warn('Balances: ' + e.message); }
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
     let j = null; try { j = JSON.parse(r[3]); } catch (e) { return; }
@@ -1250,6 +1251,54 @@ function informesParaWeb_(ss) {
     else if (r[0] === 'semanal' && out.semanales.length < 12) out.semanales.push(j);
   });
   return out;
+}
+
+// ================================================================ balances de empresas en cartera
+// Hoja "Balances": un análisis por fila, en Markdown, con el mismo formato que el documento "Análisis de Balances"
+// (README → "Informes → Balances"). Los escribe la tarea programada de Claude "Balances de empresas en cartera"; se
+// pueden agregar a mano. Si una empresa tiene varios análisis, la app muestra el más nuevo y deja abrir los anteriores.
+const BAL_ENC = ['Fecha', 'Ticker', 'Empresa', 'Período', 'Análisis (Markdown)'];
+// Acciones locales con ADR en Nueva York (para cruzar el análisis del ADR con la tenencia local).
+const LOCAL_ADR = { YPFD: 'YPF', PAMP: 'PAM', TGSU2: 'TGS', IRSA: 'IRS', TECO2: 'TEO', CRES: 'CRESY', GGAL: 'GGAL', BMA: 'BMA', SUPV: 'SUPV',
+  CEPU: 'CEPU', LOMA: 'LOMA', BBAR: 'BBAR', EDN: 'EDN', VIST: 'VIST', MELI: 'MELI', GLOB: 'GLOB' };
+const tickerNY_ = p => p.clase === 'CEDEARs' ? p.ticker : p.clase === 'Acciones' ? (LOCAL_ADR[p.ticker] || null) : null;
+function hojaBalances_(ss) { return hoja_(ss, 'Balances', BAL_ENC); }
+function filasBalances_(ss) {
+  const sh = hojaBalances_(ss);
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().map((r, i) => ({
+    fila: i + 2, fecha: r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd') : fechaK_(r[0]) || String(r[0] || ''),
+    ticker: String(r[1] || '').trim().toUpperCase(), empresa: String(r[2] || '').trim(), periodo: String(r[3] || '').trim(),
+    md: String(r[4] || '') })).filter(x => x.ticker && x.md.trim());
+}
+function balancesParaWeb_(ss) {
+  let pos = [];
+  try { pos = posiciones_(ss); } catch (e) { /* sin posiciones */ }
+  const tiene = {};   // ticker en Nueva York → cuentas que lo tienen (CEDEAR o acción local con ADR)
+  pos.forEach(p => { const t = tickerNY_(p); if (t) (tiene[t] = tiene[t] || new Set()).add(p.cuenta); });
+  const filas = filasBalances_(ss).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.fila - a.fila);
+  const porTk = {};
+  filas.forEach(x => { (porTk[x.ticker] = porTk[x.ticker] || []).push(x); });
+  // el más nuevo de cada empresa va completo; los anteriores, solo la fecha (se piden con balanceAnterior)
+  const analisis = Object.values(porTk).map(l => Object.assign({}, l[0], {
+    cuentas: [...(tiene[l[0].ticker] || [])].sort(),
+    locales: [l[0].ticker].concat(Object.keys(LOCAL_ADR).filter(k => LOCAL_ADR[k] === l[0].ticker)),
+    anteriores: l.slice(1, 12).map(x => ({ fila: x.fila, fecha: x.fecha, periodo: x.periodo })) }))
+    .sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+  // próximos balances (60 días) de lo que hay en cartera; se guarda 6 horas en caché
+  let proximos = [];
+  const cache = CacheService.getScriptCache(), k = 'bal_prox';
+  try { const c = cache.get(k); if (c) proximos = JSON.parse(c); else {
+    proximos = balances_(tvEEUU_(Object.keys(tiene)), 60).map(b => Object.assign(b, { cuentas: [...(tiene[b.ticker] || [])].sort() }));
+    cache.put(k, JSON.stringify(proximos), 21600); } } catch (e) { console.warn('Próximos balances: ' + e.message); }
+  return { analisis, proximos };
+}
+// La llama la página para abrir un análisis anterior de la hoja Balances.
+function balanceAnterior(fila) {
+  fila = Number(fila);
+  const x = filasBalances_(SpreadsheetApp.getActive()).find(r => r.fila === fila);
+  if (!x) throw new Error('No se encontró ese análisis.');
+  return x;
 }
 
 // ================================================================ pagos de bonos (renta y amortización cobradas)

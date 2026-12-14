@@ -35,6 +35,21 @@ Se ve como una presentación compacta de 4 diapositivas 16:9: resumen (resultado
 cuenta y especies que más sumaron y restaron), mercados (riesgo país, MEP y el mundo) y agenda con titulares. Se navega con los botones, las flechas del teclado o deslizando el dedo;
 tiene pantalla completa e "Imprimir / PDF" genera una página por diapositiva. En el teléfono las diapositivas se apilan.
 
+## Informes → Balances
+Análisis de los balances de las empresas en cartera (CEDEARs y acciones locales con ADR), con el mismo formato que el documento
+"Análisis de Balances": una pestaña por empresa con el análisis integral (negocio y foso, salud financiera, valoración y escenarios,
+riesgos, potencial, mirada institucional, debate alcista y bajista, en tus carteras) y el detalle del último informe (resultados,
+valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de analistas, fuentes y datos no verificados).
+
+- Hoja **Balances** de la planilla (se crea sola): `Fecha | Ticker | Empresa | Período | Análisis (Markdown)`, un análisis por fila.
+  El Markdown admite títulos (`#` a `####`), párrafos, **negrita**, *cursiva*, enlaces `https://`, listas, tablas con `|` y citas `>`.
+  Una celda admite hasta 50.000 caracteres.
+- Los carga la tarea programada de Claude **"Balances de empresas en cartera"** (lunes a viernes a la noche): busca las empresas
+  en cartera que presentaron balance y agrega una fila por cada una. También se pueden agregar filas a mano.
+- La app muestra el análisis más nuevo de cada empresa (los anteriores, en el selector de versiones), la tenencia actual de las
+  cuentas en esa empresa con los precios del día y los próximos balances de lo que hay en cartera (60 días, TradingView).
+- En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.
+
 ## Informes premarket y postmarket (estilo diario)
 Cada informe arma una portada (titular, bajada, claves del día y mapa de mercados), las noticias del día con resumen e imagen
 (Ámbito, Infobae, El Cronista, La Nación, CNBC, MarketWatch, Yahoo Finance y Google Noticias para las empresas en cartera),
