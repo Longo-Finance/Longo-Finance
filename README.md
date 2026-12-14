@@ -8,7 +8,7 @@ implementación, así que el link no cambia.
 - `apps-script/Codigo.gs` — precios (Invertir Online, con Rava de respaldo), alertas de cheques, informes premarket, postmarket y semanal, y datos para la página.
 - `apps-script/CargaNasini.gs` — carga diaria de la posición y los movimientos de Nasini que deja la Mac en Drive.
 - `apps-script/Index.html` — la página.
-- `nasini-auto/` — programa de la Mac que entra a Nasini (solo lectura) todos los días hábiles a las 19:00 (ver `nasini-auto/LEEME.md`).
+- `nasini-auto/` — programa de la Mac que entra a Nasini (solo lectura) todos los días hábiles a las 18:00 (ver `nasini-auto/LEEME.md`).
 - `informes/` — informe mensual en PDF por cliente, a partir de los datos del mes que baja la Mac.
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
@@ -81,7 +81,7 @@ Dos agregados opcionales, que se activan en Apps Script → ⚙ Configuración d
 
 ## Posiciones y movimientos de Nasini (automático)
 ```
-19:00  Mac (nasini-auto, solo lectura) → baja posición y movimientos de cada cuenta
+18:00  Mac (nasini-auto, solo lectura) → baja posición y movimientos de cada cuenta
        → Drive: "Nasini automático/nasini_AAAAMMDD.json"   (la Mac borra los de más de 7 días)
 c/15'  Apps Script (disparador de precios) → si hay un archivo nuevo, lo aplica una vez
 ```
@@ -93,7 +93,7 @@ borran los cheques ya cobrados; las compras y ventas del día entran a Movimient
 y después se sacan las filas con fecha hasta la del archivo (ya están incluidas en lo que informa Nasini). La fecha de tenencias
 (Config B7) se mueve solo si se cargaron todas las cuentas. Todos los movimientos quedan en la pestaña **Movimientos Nasini** y el
 total de cada cuenta por día en **Patrimonio Nasini**. Antes de escribir guarda respaldos ocultos (los de las últimas 3 cargas).
-Si una cuenta no pasa el control, o si un día hábil a las 20:30 no llegó el archivo, deja un aviso en Alertas.
+Si una cuenta no pasa el control, o si un día hábil a las 19:30 no llegó el archivo, deja un aviso en Alertas.
 
 Ya no hace falta cargar movimientos a mano. Si igual se carga alguno en Movimientos, se borra solo cuando llega el archivo de
 Nasini que lo incluye. **Carteras → Cargar posiciones de Nasini ahora** vuelve a aplicar el último archivo.
