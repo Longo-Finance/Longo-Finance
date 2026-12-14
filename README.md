@@ -35,6 +35,33 @@ Se ve como una presentación compacta de 4 diapositivas 16:9: resumen (resultado
 cuenta y especies que más sumaron y restaron), mercados (riesgo país, MEP y el mundo) y agenda con titulares. Se navega con los botones, las flechas del teclado o deslizando el dedo;
 tiene pantalla completa e "Imprimir / PDF" genera una página por diapositiva. En el teléfono las diapositivas se apilan.
 
+## Informes → Balances
+Análisis de los balances de las empresas en cartera (CEDEARs y acciones locales con ADR), con el mismo formato que el documento
+"Análisis de Balances": una pestaña por empresa con el análisis integral (negocio y foso, salud financiera, valoración y escenarios,
+riesgos, potencial, mirada institucional, debate alcista y bajista, en tus carteras) y el detalle del último informe (resultados,
+valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de analistas, fuentes y datos no verificados).
+
+- Hoja **Balances** de la planilla (se crea sola): `Fecha | Ticker | Empresa | Período | Análisis (Markdown)`, un análisis por fila.
+  El Markdown admite títulos (`#` a `####`), párrafos, **negrita**, *cursiva*, enlaces `https://`, listas, tablas con `|` y citas `>`.
+  Una celda admite hasta 50.000 caracteres.
+- Gráficos dentro del análisis: un bloque ` ```svg ` con un SVG ya armado (así vinieron los del documento, con los colores del tema
+  de la app) o un bloque ` ```grafico ` con un JSON que la app dibuja: `{"tipo":"barras","titulo","subtitulo","series":[…],"filas":[{"x","valores":[…]}]}`
+  o `{"tipo":"objetivo","titulo","subtitulo","minimo","promedio","maximo","precio"}`. Los análisis que genera Claude traen
+  el de ingresos y flujo libre y el de precio objetivo.
+- Los genera la propia app, sin tareas externas: el disparador `balancesIA` (cada hora) detecta con TradingView qué empresas
+  en cartera presentaron balance después de su último análisis y, desde las 21 h, manda hasta 3 por día a Claude por la API de
+  lotes con búsqueda web; alrededor de una hora después agrega los análisis a la hoja. Las empresas en cartera sin ningún
+  análisis (balance de los últimos 120 días) se completan de a 3 por día. Requiere la propiedad `ANTHROPIC_API_KEY` (la misma
+  de la portada de los informes); también se puede lanzar desde el menú Carteras → "Analizar balances de empresas en cartera".
+  A Claude se le pasan solo datos agregados de la cartera (cantidad de cuentas, peso promedio y resultado), sin nombres.
+  También se pueden agregar filas a mano.
+- Para cargar análisis hechos fuera de la app, se sube a Drive un archivo `balances-importar.json` con filas
+  `[fecha, ticker, empresa, período, Markdown]`: en la siguiente hora la app lo pasa a la hoja (si ya hay un análisis con el mismo ticker, fecha y período,
+  le reemplaza el texto) y lo manda a la papelera.
+- La app muestra el análisis más nuevo de cada empresa (los anteriores, en el selector de versiones), la tenencia actual de las
+  cuentas en esa empresa con los precios del día y los próximos balances de lo que hay en cartera (60 días, TradingView).
+- En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.
+
 ## Informes premarket y postmarket (estilo diario)
 Cada informe arma una portada (titular, bajada, claves del día y mapa de mercados), las noticias del día con resumen e imagen
 (Ámbito, Infobae, El Cronista, La Nación, CNBC, MarketWatch, Yahoo Finance y Google Noticias para las empresas en cartera),

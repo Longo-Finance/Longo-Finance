@@ -142,6 +142,34 @@ tr.click{cursor:pointer}
 .rfoot{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:grid;gap:6px}
 .rfoot p{margin:0}
 .rempty{text-align:center;padding:40px 20px}
+/* informes → balances (mismo formato que el documento "Análisis de Balances": una pestaña por empresa) */
+.bal{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;max-width:1240px;margin:0 auto;align-items:start}
+.bal-side{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px;position:sticky;top:110px;max-height:calc(100vh - 130px);overflow:auto}
+.bal-side .ct{margin:4px 6px 8px}
+.bal-in{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:inherit;font-size:12px;color:var(--text);margin-bottom:6px;min-height:34px}
+.bal-tab{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:7px 9px;font:inherit;cursor:pointer;color:var(--text)}
+.bal-tab:hover{background:var(--surface2)}.bal-tab.on{background:var(--surface2);box-shadow:inset 3px 0 0 var(--accent)}
+.bal-tab b{font-size:13px}.bal-tab span{font-size:11px;color:var(--muted)}
+.bal-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bal-mob{display:none}.bal>*{min-width:0}.bal-prox a{color:var(--accent)}
+.md{font-size:14.5px;line-height:1.6;color:var(--text)}
+.md h1{font-size:27px;font-weight:700;letter-spacing:-.01em;margin:0 0 4px}
+.md h2{font-size:20px;font-weight:700;margin:30px 0 10px;padding-top:16px;border-top:1px solid var(--border)}
+.md h3{font-size:16px;font-weight:700;margin:22px 0 8px;color:var(--accent)}
+.md h4{font-size:14px;font-weight:700;margin:16px 0 6px}
+.md p{margin:0 0 10px}.md ul,.md ol{margin:0 0 12px;padding-left:22px;display:grid;gap:4px}
+.md a{color:var(--accent)}.md hr{border:0;border-top:1px solid var(--border);margin:18px 0}
+.md figure.graf{margin:4px 0 6px;padding:8px 6px 4px;background:var(--surface);border:1px solid var(--border);border-radius:8px}.md figure.graf{overflow-x:auto}.md figure.graf svg{display:block;width:100%;min-width:560px;height:auto;max-width:760px;margin:0 auto}.md figure.graf+blockquote{font-size:12px}
+.md blockquote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--accent2);color:var(--muted);background:var(--surface2);border-radius:0 6px 6px 0}
+.md code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--surface2);padding:1px 4px;border-radius:4px}
+.md .tw{margin:4px 0 14px}.md table{font-size:13px}.md td,.md th{text-align:left;white-space:normal;vertical-align:top;line-height:1.45}
+.md th{cursor:default}.md td{padding:7px 9px;border-bottom:1px solid var(--border)}
+.md .meta{color:var(--muted);font-size:13px;margin-bottom:6px}
+.bal-vivo{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:8px;padding:10px 14px;margin:14px 0 4px;background:var(--surface2)}
+.bal-vivo .rsub{margin:0 0 6px}
+.bal-top{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:6px}
+@media(max-width:900px){.bal{grid-template-columns:1fr}.bal-side{display:none}.bal-mob{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.bal-mob .rsel{flex:1;min-width:0}}
+@media print{.bal{display:block}.bal-side,.bal-mob,.bal-prox,.ractions{display:none!important}}
 .report .kpis{margin-bottom:12px}
 /* informes estilo diario */
 .np-mast{text-align:center;margin-bottom:4px}
@@ -779,7 +807,7 @@ function renderAlertas(){
 }
 
 // ═══════════ INFORMES ═══════════
-let INF='premarket', SEM=0;
+let INF='premarket', SEM=0, BAL=null, BALQ='', BALV={};
 try{INF=localStorage.getItem('cv-inf')||INF}catch(e){}
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const fechaLarga=k=>{if(!k)return'—';const d=new Date(k+'T12:00:00-03:00');return wd(d.getTime()).replace(/^./,c=>c.toUpperCase())+' '+d.getUTCDate()+' de '+MESES[d.getUTCMonth()]+' de '+d.getUTCFullYear()};
@@ -793,7 +821,7 @@ const vnum=(v,d=2)=>v==null||!isFinite(v)?'—':nf(v,d);
 
 function buildInfNav(){
   const s=document.getElementById('inav');
-  s.innerHTML=[['premarket','Premarket'],['postmarket','Postmarket'],['semanal','Semanal']].map(([k,l])=>`<button type="button" class="tab ${k===INF?'on':''}" data-i="${k}">${l}</button>`).join('');
+  s.innerHTML=[['premarket','Premarket'],['postmarket','Postmarket'],['semanal','Semanal'],['balances','Balances']].map(([k,l])=>`<button type="button" class="tab ${k===INF?'on':''}" data-i="${k}">${l}</button>`).join('');
   s.onclick=e=>{const b=e.target.closest('.tab');if(!b)return;INF=b.dataset.i;try{localStorage.setItem('cv-inf',INF)}catch(x){};s.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.i===INF));renderInformes();window.scrollTo({top:0})};
 }
 function repHead(titulo,inf,sub,extra){
@@ -829,9 +857,117 @@ function renderInformes(){
   const el=document.getElementById('informes'), I=D.informes||{};
   if(INF==='premarket')el.innerHTML=I.premarket?renderPre(I.premarket):sinInforme('Informe premarket');
   else if(INF==='postmarket')el.innerHTML=I.postmarket?renderPost(I.postmarket):sinInforme('Informe postmarket');
+  else if(INF==='balances'){el.innerHTML=renderBal(I.balances);balEventos()}
   else{const s=I.semanales||[];if(SEM>=s.length)SEM=0;el.innerHTML=s.length?renderSem(s[SEM],s):sinInforme('Informe semanal');
     const sel=document.getElementById('sem-sel');if(sel)sel.onchange=()=>{SEM=+sel.value;renderInformes()}}
   drawInfCharts();
+}
+// ─── balances de empresas en cartera (Markdown de la hoja Balances, con el formato del documento "Análisis de Balances") ───
+function mdInline(t){
+  const L=[];
+  t=esc(t).replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,(m,a,u)=>{L.push(`<a href="${u}" target="_blank" rel="noopener">${a}</a>`);return '\u0000'+(L.length-1)+'\u0000'});
+  t=t.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/__([^_]+)__/g,'<b>$1</b>')
+     .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g,'$1<i>$2</i>');
+  return t.replace(/\u0000(\d+)\u0000/g,(m,i)=>L[+i]);
+}
+// Gráficos de los análisis: SVG ya armado (importado del documento) o bloque ```grafico con datos (JSON).
+function svgSeguro(t){
+  t=String(t||'').trim();if(!/^<svg[\s>]/i.test(t))return '';
+  return t.replace(/<(script|foreignObject|iframe|style)[\s\S]*?<\/\1>/gi,'').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi,'').replace(/(href\s*=\s*["'])\s*javascript:[^"']*/gi,'$1#');
+}
+function graficoSvg(t){
+  let g;try{g=JSON.parse(t)}catch(e){return ''}
+  const X=s=>esc(String(s==null?'':s)), num=v=>typeof v==='number'&&isFinite(v);
+  const f=v=>(Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=1?v.toFixed(1):v.toFixed(2)).replace('.',',');
+  const head=(W,H)=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${X(g.titulo)}" font-size="11" font-family="Inter,system-ui,sans-serif"><text x="16" y="22" font-size="15" fill="var(--text)">${X(g.titulo)}</text><text x="16" y="40" fill="var(--muted)">${X(g.subtitulo)}</text>`;
+  if(g.tipo==='objetivo'){
+    const lo=+g.minimo, hi=+g.maximo, av=+g.promedio, px=+g.precio;if(![lo,hi,av,px].every(num))return '';
+    const a=Math.min(lo,px)*0.95, b=Math.max(hi,px)*1.03, x=v=>50+(v-a)/(b-a)*660, up=(av/px-1)*100;
+    return head(760,200)+`<rect x="${x(lo)}" y="100" width="${x(hi)-x(lo)}" height="26" fill="var(--accent2)"><title>Mínimo ${f(lo)} – máximo ${f(hi)}</title></rect><line x1="${x(av)}" x2="${x(av)}" y1="88" y2="138" stroke="var(--accent)" stroke-width="4"></line><text x="${x(av)}" y="80" text-anchor="middle" fill="var(--text)">promedio ${f(av)} (${up>=0?'+':'−'}${Math.abs(up).toFixed(0)}% vs. precio)</text><line x1="${x(px)}" x2="${x(px)}" y1="88" y2="138" stroke="var(--text)" stroke-width="2.5"></line><text x="${x(px)}" y="170" text-anchor="middle" fill="var(--muted)">precio ${f(px)}</text><text x="${x(lo)}" y="152" text-anchor="middle" fill="var(--text)">mín ${f(lo)}</text><text x="${x(hi)}" y="152" text-anchor="middle" fill="var(--text)">máx ${f(hi)}</text></svg>`;
+  }
+  const S=(g.series||[]).slice(0,3), F=(g.filas||[]).slice(0,12);
+  if(!S.length||!F.length)return '';
+  const W=760,H=320,l=40,r=16,t0=74,bt=46, vals=F.flatMap(p=>(p.valores||[]).filter(num));
+  const mx=Math.max(...vals,0), mn=Math.min(...vals,0);if(mx===mn)return '';
+  const y=v=>t0+(mx-v)/(mx-mn)*(H-t0-bt), band=(W-l-r)/F.length, bw=Math.min(band*0.8/S.length,46);
+  const col=['var(--accent2)','var(--accent)','var(--yellow)'];
+  let o=head(W,H)+S.map((s,k)=>`<rect x="${W-110*(S.length-k)}" y="50" width="10" height="10" fill="${col[k]}"></rect><text x="${W-110*(S.length-k)+14}" y="59" fill="var(--muted)">${X(s)}</text>`).join('')+`<line x1="${l}" x2="${W-r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--border)"></line>`;
+  F.forEach((p,i)=>{const cx=l+band*i+band/2, x0=cx-bw*S.length/2-(S.length-1);
+    S.forEach((s,k)=>{const v=(p.valores||[])[k];if(!num(v))return;const bx=x0+k*(bw+2), top=Math.min(y(v),y(0));
+      o+=`<rect x="${bx}" y="${top}" width="${bw}" height="${Math.max(Math.abs(y(v)-y(0)),1)}" fill="${col[k]}"><title>${X(p.x)}: ${X(s)} ${f(v)}</title></rect><text x="${bx+bw/2}" y="${v>=0?top-4:y(v)+13}" text-anchor="middle" fill="var(--text)">${f(v)}</text>`});
+    o+=`<text x="${cx}" y="${H-8}" text-anchor="middle" fill="var(--muted)">${X(p.x)}</text>`});
+  return o+'</svg>';
+}
+function md(src){
+  const ls=String(src||'').replace(/\r/g,'').split('\n'), out=[];
+  const celdas=l=>l.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'));
+  for(let i=0;i<ls.length;){
+    const l=ls[i];
+    if(!l.trim()){i++;continue}
+    let m=l.match(/^(#{1,4})\s+(.*)$/);
+    if(m){const n=m[1].length;out.push(`<h${n}>${mdInline(m[2])}</h${n}>`);i++;continue}
+    if(/^\s*(-{3,}|\*{3,})\s*$/.test(l)){out.push('<hr>');i++;continue}
+    if(/^\s*\|/.test(l)&&i+1<ls.length&&/^\s*\|?\s*:?-{2,}/.test(ls[i+1])){
+      const h=celdas(l);i+=2;const rows=[];
+      while(i<ls.length&&/^\s*\|/.test(ls[i])){rows.push(celdas(ls[i]));i++}
+      out.push(`<div class="tw"><table class="rtab"><thead><tr>${h.map(c=>`<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${h.map((x,k)=>`<td>${mdInline(r[k]||'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
+    if(/^\s*([-*+]|\d+[.)])\s+/.test(l)){
+      const ord=/^\s*\d/.test(l), it=[];
+      while(i<ls.length&&/^\s*([-*+]|\d+[.)])\s+/.test(ls[i])){it.push(ls[i].replace(/^\s*([-*+]|\d+[.)])\s+/,''));i++;
+        while(i<ls.length&&ls[i].trim()&&/^\s{2,}\S/.test(ls[i])&&!/^\s*([-*+]|\d+[.)])\s+/.test(ls[i])){it[it.length-1]+=' '+ls[i].trim();i++}}
+      out.push(`<${ord?'ol':'ul'}>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</${ord?'ol':'ul'}>`);continue}
+    if(/^\s*```/.test(l)){const lang=l.trim().slice(3).trim().toLowerCase(), b=[];i++;
+      while(i<ls.length&&!/^\s*```/.test(ls[i])){b.push(ls[i]);i++}i++;
+      const g=lang==='svg'?svgSeguro(b.join('\n')):lang==='grafico'?graficoSvg(b.join('\n')):'';
+      out.push(g?`<figure class="graf">${g}</figure>`:`<pre><code>${esc(b.join('\n'))}</code></pre>`);continue}
+    if(/^>\s?/.test(l)){const q=[];while(i<ls.length&&/^>\s?/.test(ls[i])){q.push(ls[i].replace(/^>\s?/,''));i++}out.push(`<blockquote>${mdInline(q.join(' '))}</blockquote>`);continue}
+    const p=[];
+    while(i<ls.length&&ls[i].trim()&&!/^(#{1,4}\s|\s*```|\s*\||\s*([-*+]|\d+[.)])\s+|>|\s*(-{3,}|\*{3,})\s*$)/.test(ls[i])){p.push(ls[i].trim());i++}
+    if(!p.length){p.push(l.trim());i++}
+    out.push(`<p>${mdInline(p.join(' '))}</p>`);
+  }
+  return out.join('');
+}
+function balVivo(a){
+  // tenencia actual de las cuentas en esa empresa (CEDEAR o acción local con ADR), con los precios de la app
+  const tks=new Set(a.locales||[a.ticker]);
+  const r=(D.lines||[]).filter(x=>tks.has(x.ticker)&&(x.clase==='CEDEARs'||x.clase==='Acciones'));
+  if(!r.length)return `<div class="bal-vivo"><div class="rsub">En las carteras hoy</div><p class="note" style="margin:0">Ninguna cuenta tiene hoy ${esc(a.ticker)}.</p></div>`;
+  const tot={};(D.lines||[]).forEach(x=>{tot[x.cuenta]=(tot[x.cuenta]||0)+(x.valorArs||0)});
+  return `<div class="bal-vivo"><div class="rsub">En las carteras hoy · ${esc(D.meta.tenenciasAl||'')}</div>${tbl([['Cuenta','l'],['Especie','l'],['Cantidad'],['Valor'],['Peso'],['Resultado']],
+    r.map(x=>{const pl=x.costoArs?(x.valorArs-x.costoArs)/x.costoArs*100:null;return `<tr><td class="l"><b>${esc(x.cuenta)}</b> · ${esc((ACC[x.cuenta]||{}).s||'')}</td><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${x.clase==='CEDEARs'?'CEDEAR':'acción local'}</span></td><td class="mono">${nf(x.cantidad,0)}</td><td class="mono">${fA(x.valorArs)}</td><td class="mono">${tot[x.cuenta]?nf(x.valorArs/tot[x.cuenta]*100,1)+'%':'—'}</td><td class="mono ${vcls(pl)}">${pl==null?'—':pc(pl)}</td></tr>`}))}</div>`;
+}
+function renderBal(B){
+  B=B||{analisis:[],proximos:[]};
+  const A=B.analisis||[], P=B.proximos||[];
+  const prox=`<section class="bal-prox"><div class="rsub">Próximos balances de empresas en cartera (60 días)</div>${P.length?tbl([['Fecha','l'],['Empresa','l'],['Cuentas','l'],['Análisis','l']],P.slice(0,12).map(b=>{const ya=A.find(x=>x.ticker===b.ticker);return `<tr><td class="l">${esc(fCorta(b.fecha))}</td><td class="l"><span class="tk">${esc(b.ticker)}</span> ${esc(b.empresa||'')}</td><td class="l">${(b.cuentas||[]).map(c=>esc(c+' '+((ACC[c]||{}).s||''))).join(', ')}</td><td class="l">${ya?`<a href="#" data-bal="${esc(ya.ticker)}">Ver el último (${esc(fCorta(ya.fecha))})</a>`:'<span class="hint">Se analiza al publicarse</span>'}</td></tr>`})):'<p class="note">Sin presentaciones previstas en los próximos 60 días.</p>'}</section>`;
+  if(!A.length)return `<article class="report"><header class="rhead"><div><div class="rkick">Longo Finance · Análisis de balances</div><h2>Balances</h2><div class="rmeta">Empresas en cartera</div></div></header><div class="rempty"><p class="note">Todavía no hay análisis cargados. La app agrega uno cada vez que una empresa en cartera presenta su balance (análisis con Claude, desde las 21 h).</p></div>${prox}</article>`;
+  if(!BAL||!A.some(x=>x.ticker===BAL))BAL=A[0].ticker;
+  const q=BALQ.trim().toLowerCase(), vis=A.filter(x=>!q||(x.ticker+' '+x.empresa).toLowerCase().includes(q));
+  const a=A.find(x=>x.ticker===BAL), v=BALV[BAL]&&BALV[BAL].md?BALV[BAL]:a;
+  const nom=x=>`${x.ticker}${x.empresa?' - '+x.empresa:''}`;
+  const side=`<aside class="bal-side"><div class="ct">Empresas <span class="hint">${A.length}</span></div><input class="bal-in" id="bal-q" type="search" placeholder="Buscar empresa" value="${esc(BALQ)}" aria-label="Buscar empresa">
+    <div id="bal-list">${vis.map(x=>`<button type="button" class="bal-tab ${x.ticker===BAL?'on':''}" data-bal="${esc(x.ticker)}"><b>${esc(nom(x))}</b><span>${esc(fCorta(x.fecha))}${x.periodo?' · '+esc(x.periodo):''}${x.cuentas&&x.cuentas.length?' · en '+x.cuentas.length+' cuenta'+(x.cuentas.length>1?'s':''):''}</span></button>`).join('')||'<p class="note">Sin resultados.</p>'}</div></aside>`;
+  const mob=`<div class="bal-mob"><select class="rsel" id="bal-sel" aria-label="Empresa">${A.map(x=>`<option value="${esc(x.ticker)}" ${x.ticker===BAL?'selected':''}>${esc(nom(x))} · ${esc(fCorta(x.fecha))}</option>`).join('')}</select></div>`;
+  const vers=(a.anteriores||[]).length?`<select class="rsel" id="bal-ver" aria-label="Versión del análisis"><option value="">Último · ${esc(fCorta(a.fecha))}</option>${a.anteriores.map(o=>`<option value="${o.fila}" ${v!==a&&v.fila===o.fila?'selected':''}>${esc(fCorta(o.fecha))}${o.periodo?' · '+esc(o.periodo):''}</option>`).join('')}</select>`:'';
+  const tieneH1=/^\s*#\s/.test(v.md||'');
+  return `${mob}<div class="bal">${side}<div><article class="report">
+    <div class="bal-top"><div class="rkick">Longo Finance · Análisis de balances</div><div class="ractions">${vers}<button type="button" class="btn" onclick="window.print()">Imprimir / PDF</button></div></div>
+    ${tieneH1?'':`<div class="md"><h1>${esc(nom(v))}</h1></div>`}
+    <div class="md" id="bal-doc">${md(v.md)}</div>
+    ${v===a?balVivo(a):''}
+    <p class="rnote">Análisis elaborado con Claude sobre datos públicos (balances, TradingView y prensa), ${esc(fechaLarga(v.fecha))}. Distingue hechos, estimaciones y opiniones; no constituye recomendación de inversión.</p>
+    </article>${prox.replace('class="bal-prox"','class="bal-prox report" style="margin-top:14px"')}</div></div>`;
+}
+function balEventos(){
+  const el=document.getElementById('informes');
+  el.onclick=e=>{const b=e.target.closest('[data-bal]');if(!b)return;e.preventDefault();BAL=b.dataset.bal;renderInformes();window.scrollTo({top:0})};
+  const q=document.getElementById('bal-q');if(q)q.oninput=()=>{BALQ=q.value;const p=q.selectionStart;renderInformes();const n=document.getElementById('bal-q');n.focus();n.setSelectionRange(p,p)};
+  const s=document.getElementById('bal-sel');if(s)s.onchange=()=>{BAL=s.value;renderInformes()};
+  const v=document.getElementById('bal-ver');if(v)v.onchange=()=>{
+    if(!v.value){delete BALV[BAL];renderInformes();return}
+    v.disabled=true;
+    google.script.run.withSuccessHandler(x=>{BALV[BAL]=x;renderInformes()}).withFailureHandler(err=>{v.disabled=false;alert('No se pudo abrir ese análisis: '+err.message)}).balanceAnterior(+v.value)};
 }
 let PENDING=[];
 function drawInfCharts(){PENDING.forEach(f=>f());PENDING=[]}

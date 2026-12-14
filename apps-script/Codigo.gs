@@ -22,7 +22,7 @@ const CLASES_BONO = ['Bonos', 'Letras', 'ONs'];
 const RAVA_USD = { BPOC7: 'BPC7D', BPOD7: 'BPD7D' };   // BOPREAL en USD
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const CFG = { mepVivo: 'B2', mepUsado: 'B4', actualizado: 'B5', tenencias: 'B7', alertasActivas: 'B8', diasProx: 'B9', estado: 'B10' };
-const HANDLERS = ['actualizarPrecios', 'revisarAlertas', 'avisoCheques', 'generarPremarket', 'generarPostmarket', 'generarSemanal'];
+const HANDLERS = ['actualizarPrecios', 'revisarAlertas', 'avisoCheques', 'generarPremarket', 'generarPostmarket', 'generarSemanal', 'balancesIA'];
 
 // ================================================================ menú e instalación
 function onOpen() {
@@ -35,6 +35,7 @@ function onOpen() {
     .addItem('Generar informe premarket', 'premarketAhora')
     .addItem('Generar informe postmarket', 'postmarketAhora')
     .addItem('Generar informe semanal', 'semanalAhora')
+    .addItem('Analizar balances de empresas en cartera', 'balancesIAAhora')
     .addSeparator()
     .addItem('Configurar Invertir Online', 'configurarIOL')
     .addItem('Instalar automatizaciones', 'instalar')
@@ -43,12 +44,12 @@ function onOpen() {
 
 // Versión de los disparadores: al cambiar horarios en el código, subir este número. El disparador de precios
 // (que corre cada 15 minutos) detecta la versión nueva y reinstala todo solo, sin pasar por el menú.
-const VERSION_DISPARADORES = 3;
+const VERSION_DISPARADORES = 4;
 
 function instalar() {
   crearDisparadores_();
   const r = [actualizarPrecios_(true), revisarAlertas_(), generarInforme_('premarket', true), generarInforme_('postmarket', true), generarInforme_('semanal', true)];
-  SpreadsheetApp.getUi().alert('Automatizaciones instaladas:\n· Precios cada 15 minutos en horario de mercado\n· Alertas de cheques 9:00 h\n· Informe premarket cada 30 min de 8:00 a 11:30 h y postmarket cada 30 min de 18:00 a 20:00 h (lunes a viernes)\n· Informe semanal los lunes 8:00 h\n\n' + r.join('\n'));
+  SpreadsheetApp.getUi().alert('Automatizaciones instaladas:\n· Precios cada 15 minutos en horario de mercado\n· Alertas de cheques 9:00 h\n· Informe premarket cada 30 min de 8:00 a 11:30 h y postmarket cada 30 min de 18:00 a 20:00 h (lunes a viernes)\n· Informe semanal los lunes 8:00 h\n· Análisis de balances de empresas en cartera desde las 21:00 h\n\n' + r.join('\n'));
 }
 function crearDisparadores_() {
   ScriptApp.getProjectTriggers().forEach(t => { if (HANDLERS.includes(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
@@ -57,6 +58,7 @@ function crearDisparadores_() {
   ScriptApp.newTrigger('generarPremarket').timeBased().everyMinutes(30).create();    // solo actúa de 8:00 a 11:30
   ScriptApp.newTrigger('generarPostmarket').timeBased().everyMinutes(30).create();   // solo actúa de 18:00 a 20:00
   ScriptApp.newTrigger('generarSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).nearMinute(0).inTimezone(TZ).create();
+  ScriptApp.newTrigger('balancesIA').timeBased().everyHours(1).create();   // manda a analizar desde las 21 h y recoge los resultados
   hoja_(SpreadsheetApp.getActive(), 'Agenda', ['Fecha', 'Hora', 'Evento', 'Importancia (Alta/Media)']);   // eventos locales del calendario
   PropertiesService.getScriptProperties().setProperty('VERSION_DISPARADORES', String(VERSION_DISPARADORES));
 }
@@ -88,7 +90,7 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
-  sincronizarDisparadores_(); try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
+  sincronizarDisparadores_(); try { hojaBalances_(SpreadsheetApp.getActive()); } catch (e) { /* sin acceso */ } try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
@@ -1241,7 +1243,8 @@ function armarSemanal_(ss) {
 
 function informesParaWeb_(ss) {
   const sh = ss.getSheetByName('Informes');
-  const out = { premarket: null, postmarket: null, semanales: [] };
+  const out = { premarket: null, postmarket: null, semanales: [], balances: null };
+  try { out.balances = balancesParaWeb_(ss); } catch (e) { console.warn('Balances: ' + e.message); }
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
     let j = null; try { j = JSON.parse(r[3]); } catch (e) { return; }
@@ -1250,6 +1253,239 @@ function informesParaWeb_(ss) {
     else if (r[0] === 'semanal' && out.semanales.length < 12) out.semanales.push(j);
   });
   return out;
+}
+
+// ================================================================ balances de empresas en cartera
+// Hoja "Balances": un análisis por fila, en Markdown, con el mismo formato que el documento "Análisis de Balances"
+// (README → "Informes → Balances"). Los escribe la tarea programada de Claude "Balances de empresas en cartera"; se
+// pueden agregar a mano. Si una empresa tiene varios análisis, la app muestra el más nuevo y deja abrir los anteriores.
+const BAL_ENC = ['Fecha', 'Ticker', 'Empresa', 'Período', 'Análisis (Markdown)'];
+// Acciones locales con ADR en Nueva York (para cruzar el análisis del ADR con la tenencia local).
+const LOCAL_ADR = { YPFD: 'YPF', PAMP: 'PAM', TGSU2: 'TGS', IRSA: 'IRS', TECO2: 'TEO', CRES: 'CRESY', GGAL: 'GGAL', BMA: 'BMA', SUPV: 'SUPV',
+  CEPU: 'CEPU', LOMA: 'LOMA', BBAR: 'BBAR', EDN: 'EDN', VIST: 'VIST', MELI: 'MELI', GLOB: 'GLOB' };
+const tickerNY_ = p => p.clase === 'CEDEARs' ? p.ticker : p.clase === 'Acciones' ? (LOCAL_ADR[p.ticker] || null) : null;
+function hojaBalances_(ss) { return hoja_(ss, 'Balances', BAL_ENC); }
+function filasBalances_(ss) {
+  const sh = hojaBalances_(ss);
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().map((r, i) => ({
+    fila: i + 2, fecha: r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd') : fechaK_(r[0]) || String(r[0] || ''),
+    ticker: String(r[1] || '').trim().toUpperCase(), empresa: String(r[2] || '').trim(), periodo: String(r[3] || '').trim(),
+    md: String(r[4] || '') })).filter(x => x.ticker && x.md.trim());
+}
+function balancesParaWeb_(ss) {
+  let pos = [];
+  try { pos = posiciones_(ss); } catch (e) { /* sin posiciones */ }
+  const tiene = {};   // ticker en Nueva York → cuentas que lo tienen (CEDEAR o acción local con ADR)
+  pos.forEach(p => { const t = tickerNY_(p); if (t) (tiene[t] = tiene[t] || new Set()).add(p.cuenta); });
+  const filas = filasBalances_(ss).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.fila - a.fila);
+  const porTk = {};
+  filas.forEach(x => { (porTk[x.ticker] = porTk[x.ticker] || []).push(x); });
+  // el más nuevo de cada empresa va completo; los anteriores, solo la fecha (se piden con balanceAnterior)
+  const analisis = Object.values(porTk).map(l => Object.assign({}, l[0], {
+    cuentas: [...(tiene[l[0].ticker] || [])].sort(),
+    locales: [l[0].ticker].concat(Object.keys(LOCAL_ADR).filter(k => LOCAL_ADR[k] === l[0].ticker)),
+    anteriores: l.slice(1, 12).map(x => ({ fila: x.fila, fecha: x.fecha, periodo: x.periodo })) }))
+    .sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+  // próximos balances (60 días) de lo que hay en cartera; se guarda 6 horas en caché
+  let proximos = [];
+  const cache = CacheService.getScriptCache(), k = 'bal_prox';
+  try { const c = cache.get(k); if (c) proximos = JSON.parse(c); else {
+    proximos = balances_(tvEEUU_(Object.keys(tiene)), 60).map(b => Object.assign(b, { cuentas: [...(tiene[b.ticker] || [])].sort() }));
+    cache.put(k, JSON.stringify(proximos), 21600); } } catch (e) { console.warn('Próximos balances: ' + e.message); }
+  return { analisis, proximos };
+}
+// La llama la página para abrir un análisis anterior de la hoja Balances.
+function balanceAnterior(fila) {
+  fila = Number(fila);
+  const x = filasBalances_(SpreadsheetApp.getActive()).find(r => r.fila === fila);
+  if (!x) throw new Error('No se encontró ese análisis.');
+  return x;
+}
+
+// ---------------------------------------------------------------- análisis automático con Claude
+// Lo hace la propia app, sin tareas externas: el disparador "balancesIA" (cada hora) detecta con TradingView qué empresas
+// en cartera presentaron balance y no tienen análisis posterior, y a partir de las 21 h manda hasta BAL_POR_DIA a Claude por la
+// API de lotes (Message Batches, con búsqueda web). Una hora después recoge los resultados y los agrega a la hoja Balances.
+// Requiere la propiedad del script ANTHROPIC_API_KEY (la misma de la portada de los informes). Las empresas en cartera que
+// todavía no tienen ningún análisis se van completando de a BAL_POR_DIA por día, empezando por el balance más reciente.
+const BAL_POR_DIA = 3, BAL_HORA = 21, BAL_REANUDAR = 1;   // una sola reanudación: la conversación no se guarda entre lotes
+const BAL_API = 'https://api.anthropic.com/v1/messages/batches';
+const BAL_FORMATO = [
+  '# TICKER - Empresa', 'DD/MM/AAAA · Claude',
+  '## Análisis integral (estructura Wall Street)',
+  'Párrafo inicial: precio y variación, P/E sobre 12 meses y sobre el próximo año, consenso de analistas (cantidad, recomendación, objetivo promedio y recorrido) y una **Opinión:** de una oración.',
+  '### 1. Negocio, foso y sector — tabla | Tema | Lectura | (Modelo e ingresos, Ventaja competitiva, Tendencias del sector); después "**Foso competitivo** (opinión, 1–10):" y tabla | Criterio | Nota | Por qué | (Marca, Efectos de red, Costos de cambio, Ventaja de costos, Patentes y tecnología, **Total** con el promedio y la comparación con pares).',
+  '### 2. Salud financiera (5 años) — primero un gráfico de ingresos y flujo libre de los últimos 5 años (bloque grafico, tipo barras); después un párrafo con crecimiento compuesto de ingresos, utilidad neta, flujo libre, márgenes, ROE y deuda, y una **Lectura:** en negrita.',
+  '### 3. Valoración y escenarios — tabla | Método | Bajista | Base | Alcista | (múltiplo de salida sobre EPS del próximo año, DCF simplificado, objetivo de analistas); párrafo con los supuestos del DCF (estimación propia) y la comparación de P/E con pares; **Conclusión (opinión):**.',
+  '### 4. Riesgos (de mayor a menor) — lista numerada de 4 a 6.',
+  '### 5. Potencial a 5–10 años — un párrafo.',
+  '### 6. Mirada institucional — lista con **Por qué comprarla:**, **Por qué evitarla:** y **Tesis:**.',
+  '### 7. Debate alcista vs. bajista — tabla | Alcista | Bajista | de 3 filas y **Conclusión equilibrada:**.',
+  '### 8. En tus carteras — con los datos de cartera que se te pasan (sin nombres de clientes): cuántas cuentas la tienen, peso y resultado; **Recomendación (opinión):** Mantener, Aumentar o Reducir, con convicción baja/media/alta y por qué, en dos o tres oraciones.',
+  '### 9. Último informe — una oración que remita al detalle de abajo; párrafo "Fuentes: …" y "No es asesoramiento financiero."',
+  '## Resumen — un párrafo: a cuántas veces beneficios cotiza y por qué se mueve la acción tras el balance.',
+  '## Resultados del <período> (<meses>) — párrafo y tabla | Métrica | <período> | <mismo período del año anterior> | Variación | (ingresos, resultado operativo, margen operativo, EPS diluido y lo propio del negocio); párrafo de contexto; **Guía para el próximo trimestre:**; "Fuente: [comunicado](https://…)".',
+  '## Valuación: cuántas veces beneficios cotiza — párrafo y tabla | Métrica | Valor | Comentario | (precio de referencia, EPS 12 meses, P/E trailing, P/E próximos 12 meses, P/E mediana 5 años, pares, flujo de caja libre, deuda y caja); párrafo de interpretación.',
+  '## Por qué <sube/cae> la acción — párrafo; **Hechos reportados** (lista con subtítulos en negrita) e **Interpretación (opinión, no dato)** (lista); "Fuentes: [..](https://..), …".',
+  '## Qué mirar para las carteras (CEDEAR TICKER) — párrafo, tabla | Camino | Qué se gana | Qué se arriesga | (Mantener / promediar y Reducir / esperar), "Para el asesor, lo que conviene vigilar:" con 3 o 4 puntos, y "Esto es apoyo de análisis, no asesoramiento financiero; la decisión es del asesor según el perfil de cada cliente."',
+  '## Guidance y proyecciones de analistas — párrafo; **Guía de la empresa** con tabla | Concepto | Guía actual | Guía previa o referencia | Lectura |; "Fuente: …"; **Qué proyectan los analistas** con tabla | Métrica | Consenso | Guía de la empresa | Lectura | (incluye Recomendación y Precio objetivo); un gráfico del precio objetivo (bloque grafico, tipo objetivo); "Interpretación: …".',
+  '## Fuentes y datos no verificados — lista con enlaces y qué se tomó de cada una, y un párrafo "Limitaciones: …".',
+].join('\n');
+const BAL_SISTEMA = 'Sos analista de research de acciones y escribís, en español rioplatense formal, el análisis del último balance de una empresa ' +
+  'que tienen las carteras de un asesor argentino (como CEDEAR o como acción local con ADR). Buscá en la web los datos de esta presentación: ' +
+  'comunicado o carta a accionistas (SEC 8-K, sitio de relación con inversores), consenso y precios (TradingView, Yahoo Finance, MarketWatch) ' +
+  'y prensa (Reuters, Bloomberg, CNBC, Ámbito, Infobae, El Cronista). Nunca uses cifras de memoria: todo número sale de una fuente de esta búsqueda ' +
+  'o es un cálculo propio marcado como tal. Separá siempre hecho reportado, estimación propia y opinión, y marcá lo no verificado. ' +
+  'Nunca recomiendes vender una posición que está en pérdida, ni des órdenes o propuestas de trade concretas. Cifras con coma decimal y punto de miles. ' +
+  'La respuesta final es solo el documento en Markdown (sin texto antes ni después), con esta estructura exacta, en este orden:\n' + BAL_FORMATO +
+  '\nMarkdown permitido: títulos #, ##, ###, párrafos, **negrita**, *cursiva*, enlaces [texto](https://…), listas, tablas con | y citas >. Nada de HTML ni imágenes. ' +
+  'Los gráficos van como bloque de código con la etiqueta grafico y un JSON adentro, seguido de una cita "> Fuente del gráfico: …". Dos tipos: ' +
+  '{"tipo":"barras","titulo":"Empresa: ingresos y flujo libre, 2021–2025","subtitulo":"USD mil M, año fiscal. Fuente: …","series":["Ingresos","Flujo libre"],"filas":[{"x":"2021","valores":[29.9,0.3]}]} ' +
+  'y {"tipo":"objetivo","titulo":"El objetivo promedio para Empresa es USD 84,5, 28% sobre el precio","subtitulo":"Precio objetivo de los analistas, USD","minimo":57,"promedio":84.54,"maximo":125,"precio":65.85}. ' +
+  'Números en el JSON con punto decimal; solo datos verificados. ' +
+  'Largo total: entre 12.000 y 30.000 caracteres.';
+const BAL_ETF = ['SPY', 'QQQ', 'DIA', 'IWM', 'EEM', 'EWZ', 'XLE', 'XLF', 'ARKK', 'GLD', 'SLV', 'IBIT', 'ETHA', 'VIST_ETF'];
+
+function balancesIA() {   // la llama el disparador cada hora
+  try { importarBalancesDrive_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Importación de balances: ' + e.message); }
+  try { balancesIA_(false); } catch (e) { console.warn('Balances con Claude: ' + e.message); }
+}
+// Carga de análisis hechos fuera de la app: un archivo "balances-importar.json" en Drive con filas
+// [fecha AAAA-MM-DD, ticker, empresa, período, Markdown]. Se agregan a la hoja Balances; si ya hay uno con el mismo ticker,
+// fecha y período, se reemplaza su texto. El archivo va a la papelera. Así los datos viajan por Drive y nunca por el repositorio.
+function importarBalancesDrive_(ss) {
+  const it = DriveApp.getFilesByName('balances-importar.json');
+  let n = 0;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const filas = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+    const sh = hojaBalances_(ss), ya = {};
+    filasBalances_(ss).forEach(b => { ya[b.ticker + '|' + b.fecha + '|' + b.periodo] = b.fila; });
+    const validas = filas.filter(r => Array.isArray(r) && r.length >= 5 && /^\d{4}-\d\d-\d\d$/.test(r[0]) && String(r[4]).length < 50000)
+      .map(r => [r[0], String(r[1]).toUpperCase(), r[2], r[3], r[4]]);
+    const nuevas = [];
+    validas.forEach(r => { const fila = ya[r[1] + '|' + r[0] + '|' + r[3]]; if (fila) sh.getRange(fila, 5).setValue(r[4]); else nuevas.push(r); });
+    if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 5).setValues(nuevas);
+    n += validas.length;
+    f.setTrashed(true);
+  }
+  if (n) console.log('Análisis de balances importados de Drive: ' + n);
+  return n;
+}
+function balancesIAAhora() { SpreadsheetApp.getUi().alert(balancesIA_(true)); }
+function balancesIA_(forzar) {
+  const P = PropertiesService.getScriptProperties(), key = P.getProperty('ANTHROPIC_API_KEY');
+  if (!key) return 'Falta la propiedad del script ANTHROPIC_API_KEY.';
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return 'Hay otra actualización en curso.';
+  try {
+    const ss = SpreadsheetApp.getActive(), lote = P.getProperty('BAL_LOTE');
+    if (lote) return recogerLoteBalances_(ss, key, JSON.parse(lote));
+    const hoy = hoyK_(), hora = +Utilities.formatDate(new Date(), TZ, 'H');
+    if (!forzar && (hora < BAL_HORA || P.getProperty('BAL_DIA') === hoy)) return 'Sin nada que hacer por ahora.';
+    const pend = balancesPendientes_(ss).slice(0, BAL_POR_DIA);
+    P.setProperty('BAL_DIA', hoy);
+    if (!pend.length) return 'No hay balances nuevos de empresas en cartera para analizar.';
+    const reqs = pend.map(x => ({ custom_id: x.ticker + '_0', params: paramsBalance_(x) }));
+    const id = crearLoteBalances_(key, reqs);
+    P.setProperty('BAL_LOTE', JSON.stringify({ id, meta: pend.map(x => ({ ticker: x.ticker, empresa: x.empresa, periodo: x.periodo, p: x })) }));
+    return 'Se mandaron a analizar: ' + pend.map(x => x.ticker).join(', ') + '. Los análisis aparecen en la app en alrededor de una hora.';
+  } finally { lock.releaseLock(); }
+}
+// Empresas en cartera con un balance presentado después de su último análisis (o sin ninguno), la más reciente primero.
+function balancesPendientes_(ss) {
+  const X = ss.getSheetByName('Posiciones');
+  const filas = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 19).getValues().filter(r => r[2] && Number(r[9]));
+  const totCta = {}, porTk = {};
+  filas.forEach(r => { totCta[r[0]] = (totCta[r[0]] || 0) + (Number(r[16]) || 0); });
+  filas.forEach(r => {
+    const t = tickerNY_({ clase: r[4], ticker: String(r[2]) });
+    if (!t || BAL_ETF.includes(t)) return;
+    const x = porTk[t] = porTk[t] || { ticker: t, cuentas: 0, valor: 0, costo: 0, pesos: [], especies: new Set() };
+    x.cuentas++; x.valor += Number(r[16]) || 0; x.costo += Number(r[18]) || 0; x.especies.add(String(r[2]) + (r[4] === 'CEDEARs' ? ' (CEDEAR)' : ' (acción local)'));
+    if (totCta[r[0]]) x.pesos.push((Number(r[16]) || 0) / totCta[r[0]] * 100);
+  });
+  const tks = Object.keys(porTk);
+  if (!tks.length) return [];
+  const tv = tvScan_([].concat(...tks.map(n => ['NASDAQ:' + n, 'NYSE:' + n, 'AMEX:' + n])),
+    ['earnings_release_date', 'type', 'description', 'close', 'price_earnings_ttm']);
+  const ultimo = {};
+  filasBalances_(ss).forEach(b => { if (!ultimo[b.ticker] || b.fecha > ultimo[b.ticker]) ultimo[b.ticker] = b.fecha; });
+  const limite = Date.now() - 120 * 864e5, out = [];
+  Object.keys(tv).forEach(s => {
+    const t = s.split(':')[1], v = tv[s], x = porTk[t];
+    if (!x || x.simbolo || v.type === 'fund' || !v.earnings_release_date) return;
+    const ms = v.earnings_release_date * 1000;
+    if (ms > Date.now() || ms < limite) return;
+    const f = Utilities.formatDate(new Date(ms), TZ, 'yyyy-MM-dd');
+    if (ultimo[t] && ultimo[t] >= f) return;
+    Object.assign(x, { simbolo: s, empresa: v.description, fechaBalance: f, ms, precio: v.close, pe: v.price_earnings_ttm });
+    out.push(x);
+  });
+  return out.sort((a, b) => b.ms - a.ms).map(x => ({ ticker: x.ticker, simbolo: x.simbolo, empresa: x.empresa, fechaBalance: x.fechaBalance,
+    precio: x.precio, pe: x.pe, periodo: '', cartera: { cuentas: x.cuentas, especies: [...x.especies],
+      pesoPromedioPct: x.pesos.length ? Math.round(x.pesos.reduce((a, b) => a + b, 0) / x.pesos.length * 10) / 10 : null,
+      resultadoPct: x.costo ? Math.round((x.valor / x.costo - 1) * 1000) / 10 : null } }));
+}
+function paramsBalance_(x) {
+  const datos = { empresa: x.empresa, ticker: x.ticker, simbolo: x.simbolo, fechaDelBalance: x.fechaBalance, fechaDeHoy: hoyK_(),
+    precioUltimoTradingView: x.precio, peTrailingTradingView: x.pe, cartera: x.cartera,
+    notaCartera: 'cartera: cantidad de cuentas que la tienen, especies, peso promedio sobre cada cuenta (%) y resultado acumulado en pesos (%).' };
+  return { model: IA_MODELO, max_tokens: 32000, system: BAL_SISTEMA, output_config: { effort: 'high' },
+    tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 12 }, { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 8 }],
+    messages: [{ role: 'user', content: 'Analizá el último balance de ' + x.empresa + ' (' + x.ticker + '), presentado el ' + x.fechaBalance +
+      '. Datos de partida (JSON):\n' + JSON.stringify(datos) }] };
+}
+function apiClaude_(key, url, opt) {
+  const r = UrlFetchApp.fetch(url, Object.assign({ muteHttpExceptions: true, headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21' } }, opt || {}));
+  if (r.getResponseCode() !== 200) throw new Error('Claude respondió HTTP ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+  return r.getContentText();
+}
+function crearLoteBalances_(key, requests) {
+  return JSON.parse(apiClaude_(key, BAL_API, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ requests }) })).id;
+}
+function recogerLoteBalances_(ss, key, lote) {
+  const P = PropertiesService.getScriptProperties();
+  const b = JSON.parse(apiClaude_(key, BAL_API + '/' + lote.id));
+  if (b.processing_status !== 'ended') return 'Análisis en curso (lote ' + lote.id + ').';
+  const meta = {}; lote.meta.forEach(m => { meta[m.ticker] = m; });
+  const sh = hojaBalances_(ss), seguir = [], ok = [], mal = [];
+  apiClaude_(key, b.results_url).split('\n').filter(l => l.trim()).forEach(l => {
+    const r = JSON.parse(l), [t, n] = r.custom_id.split('_'), m = meta[t];
+    if (!m) return;
+    if (r.result.type !== 'succeeded') { mal.push(t + ' (' + r.result.type + ')'); return; }
+    const msg = r.result.message;
+    if (msg.stop_reason === 'pause_turn' && +n < BAL_REANUDAR) {   // la búsqueda web pidió más vueltas: se retoma en un lote nuevo
+      const p = paramsBalance_(m.p);
+      p.messages = p.messages.concat([{ role: 'assistant', content: msg.content }]);
+      seguir.push({ custom_id: t + '_' + (+n + 1), params: p }); return;
+    }
+    if (msg.stop_reason !== 'end_turn') { mal.push(t + ' (' + msg.stop_reason + ')'); return; }   // queda pendiente: se reintenta otro día
+    let md = textoFinal_(msg.content);
+    if (!/^#\s/m.test(md)) { mal.push(t + ' (sin documento)'); return; }
+    md = md.slice(md.search(/^#\s/m));
+    if (md.length > 49000) md = md.slice(0, md.lastIndexOf('\n## ', 49000)) + '\n\n> Análisis recortado por el tamaño máximo de la celda.';
+    const per = (md.match(/^## Resultados del ([^(\n]+)/m) || [])[1] || '';
+    sh.appendRow([hoyK_(), t, m.empresa || '', per.trim(), md]);
+    ok.push(t);
+  });
+  P.deleteProperty('BAL_LOTE');
+  CacheService.getScriptCache().remove('bal_prox');
+  if (seguir.length) {
+    const id = crearLoteBalances_(key, seguir);
+    P.setProperty('BAL_LOTE', JSON.stringify({ id, meta: lote.meta.filter(m => seguir.some(s => s.custom_id.startsWith(m.ticker + '_'))) }));
+  }
+  if (mal.length) console.warn('Balances sin análisis: ' + mal.join(', '));
+  return (ok.length ? 'Análisis agregados: ' + ok.join(', ') + '.' : 'No se agregó ningún análisis.') +
+    (mal.length ? ' Sin resultado: ' + mal.join(', ') + '.' : '') + (seguir.length ? ' Se retoman: ' + seguir.map(s => s.custom_id.split('_')[0]).join(', ') + '.' : '');
+}
+// Texto de la respuesta final: los bloques de texto posteriores al último resultado de herramienta.
+function textoFinal_(content) {
+  let i = -1;
+  content.forEach((c, k) => { if (/_tool_result$/.test(c.type) || c.type === 'server_tool_use') i = k; });
+  return content.slice(i + 1).filter(c => c.type === 'text').map(c => c.text).join('').trim();
 }
 
 // ================================================================ pagos de bonos (renta y amortización cobradas)
