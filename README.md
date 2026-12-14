@@ -51,6 +51,8 @@ valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de
   de la portada de los informes); también se puede lanzar desde el menú Carteras → "Analizar balances de empresas en cartera".
   A Claude se le pasan solo datos agregados de la cartera (cantidad de cuentas, peso promedio y resultado), sin nombres.
   También se pueden agregar filas a mano.
+- Para cargar análisis hechos fuera de la app, se sube a Drive un archivo `balances-importar.json` con filas
+  `[fecha, ticker, empresa, período, Markdown]`: en la siguiente hora la app lo pasa a la hoja (sin repetir) y lo manda a la papelera.
 - La app muestra el análisis más nuevo de cada empresa (los anteriores, en el selector de versiones), la tenencia actual de las
   cuentas en esa empresa con los precios del día y los próximos balances de lo que hay en cartera (60 días, TradingView).
 - En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.

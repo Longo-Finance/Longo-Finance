@@ -1344,7 +1344,28 @@ const BAL_SISTEMA = 'Sos analista de research de acciones y escribís, en españ
 const BAL_ETF = ['SPY', 'QQQ', 'DIA', 'IWM', 'EEM', 'EWZ', 'XLE', 'XLF', 'ARKK', 'GLD', 'SLV', 'IBIT', 'ETHA', 'VIST_ETF'];
 
 function balancesIA() {   // la llama el disparador cada hora
+  try { importarBalancesDrive_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Importación de balances: ' + e.message); }
   try { balancesIA_(false); } catch (e) { console.warn('Balances con Claude: ' + e.message); }
+}
+// Carga de análisis hechos fuera de la app: un archivo "balances-importar.json" en Drive con filas
+// [fecha AAAA-MM-DD, ticker, empresa, período, Markdown]. Se agregan a la hoja Balances (sin repetir ticker, fecha y período)
+// y el archivo va a la papelera. Así los datos viajan por Drive y nunca por el repositorio.
+function importarBalancesDrive_(ss) {
+  const it = DriveApp.getFilesByName('balances-importar.json');
+  let n = 0;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const filas = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+    const ya = new Set(filasBalances_(ss).map(b => b.ticker + '|' + b.fecha + '|' + b.periodo));
+    const nuevas = filas.filter(r => Array.isArray(r) && r.length >= 5 && /^\d{4}-\d\d-\d\d$/.test(r[0]) && String(r[4]).length < 50000)
+      .map(r => [r[0], String(r[1]).toUpperCase(), r[2], r[3], r[4]]).filter(r => !ya.has(r[1] + '|' + r[0] + '|' + r[3]));
+    if (nuevas.length) { const sh = hojaBalances_(ss); sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 5).setValues(nuevas); }
+    n += nuevas.length;
+    f.setTrashed(true);
+  }
+  if (n) console.log('Análisis de balances importados de Drive: ' + n);
+  return n;
 }
 function balancesIAAhora() { SpreadsheetApp.getUi().alert(balancesIA_(true)); }
 function balancesIA_(forzar) {
