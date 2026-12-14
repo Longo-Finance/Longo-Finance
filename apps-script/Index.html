@@ -208,6 +208,74 @@ tr.np-alta td{background:color-mix(in srgb,var(--red) 6%,transparent)}
   .rsec{break-inside:avoid-page}
   .card,.kpi{box-shadow:none}
 }
+/* ─── informe semanal en formato de presentación (diapositivas 16:9, 1280×720 escaladas) ─── */
+.deck{max-width:1180px;margin:0 auto}
+.deck-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.deck-bar .dk-l,.deck-bar .dk-r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dk-cnt{font:600 13px 'JetBrains Mono',monospace;color:var(--muted);min-width:64px;text-align:center}
+.deck-stage{position:relative;width:100%;overflow:hidden;border-radius:12px;box-shadow:0 8px 30px rgba(28,39,51,.14);background:var(--surface)}
+.deck-stage:fullscreen{display:grid;place-items:center;background:#0b121b;border-radius:0;box-shadow:none}
+.deck-stage:fullscreen .slide{position:absolute;top:50%;left:50%}
+.slide{position:absolute;top:0;left:0;width:1280px;height:720px;transform-origin:0 0;background:var(--surface);color:var(--text);padding:46px 58px 40px;display:none;flex-direction:column;overflow:hidden;font-size:16px}
+.slide.on{display:flex}
+.sl-kick{font:600 12px Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.sl-h{font:700 38px/1.12 'Source Serif 4',Georgia,serif;letter-spacing:-.01em;margin:6px 0 4px}
+.sl-sub{color:var(--muted);font-size:15px;margin-bottom:20px}
+.sl-body{flex:1;min-height:0;display:grid;gap:28px;margin-bottom:16px}
+.sl-body.c2{grid-template-columns:1.15fr 1fr}.sl-body.c2b{grid-template-columns:1fr 1fr}
+.sl-foot{display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:10px;margin-top:auto;font-size:11.5px;color:var(--muted)}
+.sl-chart{position:relative;height:100%;min-height:0}
+.slide table{font-size:13.5px}.slide .twrap{max-height:100%;overflow:hidden}
+.slide .rsub{margin-top:0}
+.sl-cover{background:linear-gradient(135deg,#14365f 0%,#1f4e8c 60%,#2f6db5 100%);color:#fff;padding:64px 72px}
+.sl-cover .sl-kick{color:#9bb6d8}.sl-cover .sl-sub{color:#c9d8ea}
+.sl-cover .sl-h{font-size:58px;margin-top:18px}
+.sl-big{display:flex;align-items:flex-end;gap:28px;margin-top:auto}
+.sl-big .v{font:700 76px/1 'Source Serif 4',Georgia,serif;letter-spacing:-.02em}
+.sl-big .p{font:600 30px/1.2 Inter,sans-serif;padding-bottom:8px}
+.sl-big .l{font-size:14px;color:#c9d8ea;text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px}
+.sl-cov-k{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:40px;border-top:1px solid rgba(255,255,255,.25)}
+.sl-cov-k div{padding:16px 20px 0 0}.sl-cov-k b{display:block;font:600 24px Inter,sans-serif;margin-top:4px}.sl-cov-k span{font-size:12px;color:#c9d8ea;text-transform:uppercase;letter-spacing:.08em}
+.sl-pts{list-style:none;margin:0;padding:0;display:grid;gap:14px;align-content:start}
+.sl-pts li{font:400 21px/1.38 'Source Serif 4',Georgia,serif;padding-left:22px;position:relative}
+.sl-pts li:before{content:'';position:absolute;left:0;top:11px;width:9px;height:9px;border-radius:2px;background:var(--accent)}
+.sl-kp{display:grid;gap:14px;align-content:start}
+.sl-kp .kpi{padding:16px 18px}
+.sl-kp .kpi .v{font-size:26px}
+.sl-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;align-content:start}
+.sl-tile{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--surface2)}
+.sl-tile .n{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-tile .x{font:600 19px 'JetBrains Mono',monospace;margin:4px 0 2px}
+.sl-tile .d{font:600 13px 'JetBrains Mono',monospace}
+.sl-gh{font:600 12px Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);grid-column:1/-1;margin-top:6px}
+.sl-news{list-style:none;margin:0;padding:0;columns:2;column-gap:36px}
+.sl-news li{break-inside:avoid;margin-bottom:16px;padding-top:10px;border-top:1px solid var(--border)}
+.sl-news a{font:600 17px/1.3 'Source Serif 4',Georgia,serif;color:var(--text);text-decoration:none}
+.sl-news span{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.sl-cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.sl-cmp .kpi .v{font-size:24px}
+.sl-notes p{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 12px}
+.deck-dots{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+.deck-dots button{border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:6px;padding:5px 10px;font:500 12px Inter,sans-serif;cursor:pointer;min-height:30px}
+.deck-dots button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+/* teléfono: las diapositivas se apilan y se leen de corrido */
+.deck.flow .deck-stage{overflow:visible;box-shadow:none;background:none;height:auto!important}
+.deck.flow .slide{position:relative;display:flex;width:auto;height:auto;transform:none!important;padding:24px 18px;margin-bottom:14px;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
+.deck.flow .sl-cover{padding:30px 22px}
+.deck.flow .sl-h{font-size:26px}.deck.flow .sl-cover .sl-h{font-size:32px}
+.deck.flow .sl-body.c2,.deck.flow .sl-body.c2b{grid-template-columns:1fr}
+.deck.flow .sl-chart{height:300px}
+.deck.flow .sl-big{flex-wrap:wrap;margin-top:24px}.deck.flow .sl-big .v{font-size:44px}.deck.flow .sl-big .p{font-size:20px}
+.deck.flow .sl-cov-k{grid-template-columns:1fr 1fr}.deck.flow .sl-tiles{grid-template-columns:1fr 1fr}
+.deck.flow .sl-pts li{font-size:17px}.deck.flow .sl-news{columns:1}.deck.flow .sl-cmp{grid-template-columns:1fr}
+.deck.flow .deck-dots,.deck.flow .dk-nav{display:none}
+@page diapo{size:1280px 720px;margin:0}
+@media print{
+  .deck-bar,.deck-dots{display:none!important}
+  .deck{max-width:none}.deck-stage{box-shadow:none;border-radius:0;overflow:visible;height:auto!important}
+  .deck .slide{display:flex!important;position:relative;transform:none!important;page:diapo;break-after:page;width:1280px;height:720px;margin:0;border:0;box-shadow:none}
+  .deck .sl-cover{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 </style>
 </head>
 <body>
@@ -981,6 +1049,9 @@ function renderPost(p){
   ${repFoot(p,'Variaciones de BYMA contra el cierre anterior (plazo 24 horas). Cuando un bono corta cupón o amortiza, lo cobrado (hoja Pagos de bonos) se suma al resultado del día. Las especies sin operaciones en el día se valúan al último precio informado por Nasini. El resultado por cuenta, el detalle por especie y las contribuciones del día están en Portfolio → Resumen. Las noticias se seleccionan automáticamente; los resúmenes son los que publica cada medio.')}</article>`;
 }
 
+// ─── informe semanal en diapositivas ───
+let DIAPO=0;
+const cortar=(s,n)=>s&&s.length>n?s.slice(0,n-1)+'…':(s||'');
 function renderSem(w,todas){
   const t=w.total||{}, per=w.periodo||{};
   const desde=per.baseNasini?per.desde:fCorta(per.desde)+'/'+String(per.desde).slice(0,4);
@@ -996,19 +1067,98 @@ function renderSem(w,todas){
   ].filter(Boolean);
   const cu=(w.cuentas||[]).slice().sort((a,b)=>a.aporte-b.aporte);
   const serie=(w.mercado&&w.mercado.serie||[]).filter(s=>s.riesgo!=null);
+  const hasta=fCorta(per.hasta), anio=String(per.hasta||w.fecha||'').slice(0,4);
+  const pie=n=>`<div class="sl-foot"><span>Longo Finance · Informe semanal · semana al ${esc(hasta)}</span><span>${n}</span></div>`;
+  const cab=(k,h,s)=>`<div class="sl-kick">${k}</div><h3 class="sl-h">${h}</h3>${s?`<div class="sl-sub">${s}</div>`:''}`;
+  const varI=(a,b)=>a&&b?(b/a-1)*100:null;
+  const rp0=mi&&mi.riesgo&&mi.riesgo.valor, rp1=mf&&mf.riesgo&&mf.riesgo.valor, dRp=rp0&&rp1?rp1-rp0:null;
+  const S=[];
+  // 1. portada
+  S.push(['Portada',`<div class="sl-kick">Longo Finance · Informe semanal</div><h3 class="sl-h">Semana al ${esc(fechaLarga(per.hasta||w.fecha).replace(/^\w+,?\s*/,''))}</h3>
+    <div class="sl-sub">Período: ${esc(desde)} al ${esc(hasta)}/${esc(anio)}${w.generado?' · generado el '+esc(dmy(w.generado).slice(0,5))+' a las '+hhmm(w.generado)+' h':''}</div>
+    <div class="sl-big"><div><div class="l">Resultado de la semana${t.cupones?' (incluye renta y amortización)':''}</div><div class="v">${sgnA(t.aporte)}</div></div><div class="p">${pc(t.pct)}<br><span style="font-size:18px;font-weight:500;color:#c9d8ea">US$ ${nf(t.aporteUSD,0)} al MEP</span></div></div>
+    <div class="sl-cov-k"><div><span>Capital administrado</span><b>${fA(t.capital)}</b></div><div><span>Riesgo país</span><b>${rp1?nf(rp1,0)+' pb':'—'}</b>${dRp!=null?`<span>${dRp>0?'+':''}${nf(dRp,0)} pb en la semana</span>`:''}</div>
+      <div><span>Dólar MEP</span><b>${mf&&mf.mep?'$ '+nf(mf.mep):'—'}</b>${mi&&mf&&mi.mep&&mf.mep?`<span>${pc(varI(mi.mep,mf.mep))} en la semana</span>`:''}</div>
+      <div><span>S&amp;P 500</span><b>${mf&&mf.spx?nf(mf.spx.valor,0):'—'}</b>${mi&&mf&&mi.spx&&mf.spx?`<span>${pc(varI(mi.spx.valor,mf.spx.valor))} en la semana</span>`:''}</div></div>`,'sl-cover']);
+  // 2. lo principal
+  S.push(['Síntesis',cab('Síntesis','Lo principal de la semana',per.baseNasini?'La comparación toma como base el último Resumen de Posiciones de Nasini porque todavía no hay una semana completa de cierres registrados.':'')+
+    `<div class="sl-body c2"><ul class="sl-pts">${syn.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
+    <div class="sl-kp">${kpi('Resultado de la semana',sgnA(t.aporte),pc(t.pct),vcls(t.aporte))}${kpi('En dólares al MEP','US$ '+nf(t.aporteUSD,0),'',vcls(t.aporteUSD))}${kpi('Capital total administrado',fA(t.capital),(w.cuentas||[]).length+' cuentas')}</div></div>`]);
+  // 3. por cuenta
+  const ctas=w.cuentas||[];
+  S.push(['Por cuenta',cab('Resultado por cuenta','Cómo le fue a cada cuenta','Resultado por precio y renta/amortización cobrada; no incluye cauciones, dinero, cheques ni futuros.')+
+    `<div class="sl-body c2b"><div class="sl-chart"><canvas id="sem-cta"></canvas></div><div class="twrap">${tbl([['Cuenta','l'],['Resultado'],['Var. %'],['Capital']],ctas.slice(0,12).map(c=>`<tr><td class="l"><b>${esc(c.cuenta)}</b> · ${esc((ACC[c.cuenta]&&ACC[c.cuenta].s)||c.nombre||'')}</td><td class="mono ${vcls(c.aporte)}">${sgnA(c.aporte)}${c.cupones?'<sup class="hint">*</sup>':''}</td><td class="mono ${vcls(c.pct)}">${pc(c.pct)}</td><td class="mono">${fA(c.capital)}</td></tr>`).concat([`<tr class="sub"><td class="l">Total</td><td class="mono ${vcls(t.aporte)}">${sgnA(t.aporte)}</td><td class="mono ${vcls(t.pct)}">${pc(t.pct)}</td><td class="mono">${fA(t.capital)}</td></tr>`]))}${ctas.some(c=>c.cupones)?'<p class="note">* Incluye renta y amortización de bonos cobradas en la semana.</p>':''}</div></div>`]);
+  // 4. contribuciones
+  const su=(w.suman||[]).slice(0,6), re=(w.restan||[]).slice(0,6), ct=su.concat(re).sort((a,b)=>a.aporte-b.aporte);
+  const fila=(x,k)=>`<tr><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${esc((x.cuentas||[]).slice(0,3).join(', '))}${(x.cuentas||[]).length>3?'…':''}</span></td><td class="mono ${vcls(x.varTotal!=null?x.varTotal:x.varSem)}">${pc(x.varTotal!=null?x.varTotal:x.varSem)}</td><td class="mono ${k}">${sgnA(x.aporte)}</td></tr>`;
+  S.push(['Contribuciones',cab('Principales contribuciones','Qué especies movieron el resultado','Aporte en pesos de cada especie al resultado de la semana, sumando todas las cuentas.')+
+    `<div class="sl-body c2b"><div class="sl-chart"><canvas id="sem-con"></canvas></div><div><div class="rsub">Suman</div>${tbl([['Especie','l'],['Var. %'],['Aporte']],su.slice(0,5).map(x=>fila(x,'pos')))}<div class="rsub" style="margin-top:14px">Restan</div>${tbl([['Especie','l'],['Var. %'],['Aporte']],re.slice(0,5).map(x=>fila(x,'neg')))}</div></div>`]);
+  // 5. mercado local
+  S.push(['Mercado local',cab('Mercado en la semana','Riesgo país, dólar y acciones','Valores al inicio y al cierre de la semana.')+
+    `<div class="sl-cmp">${[['Riesgo país',rp0,rp1,0,' pb'],['Dólar MEP',mi&&mi.mep,mf&&mf.mep,2,''],['S&P 500',mi&&mi.spx&&mi.spx.valor,mf&&mf.spx&&mf.spx.valor,0,'']].map(([n,a,b,d,u])=>kpi(n,(b?(n==='Dólar MEP'?'$ ':'')+nf(b,d)+u:'—'),a&&b?`desde ${nf(a,d)}${u} · <span class="${vcls(n==='Riesgo país'?-(b-a):b-a)}">${n==='Riesgo país'?((b-a>0?'+':'')+nf(b-a,0)+' pb'):pc((b/a-1)*100)}</span>`:'Sin dato de inicio')).join('')}</div>
+    ${serie.length>1?`<div class="rsub">Riesgo país al cierre de cada rueda (pb)</div><div class="sl-chart" style="flex:1"><canvas id="sem-rp"></canvas></div>`:'<p class="note">El gráfico de riesgo país aparece cuando hay al menos dos cierres registrados en la semana.</p>'}`]);
+  // 6. mercados internacionales
+  const G={eeuu:'Índices de EE.UU.',riesgo:'Volatilidad, tasas y dólar global',commodities:'Commodities y cripto',global:'Europa y Asia'};
+  const mac=w.macro||[];
+  S.push(['Mundo',cab('Mercados internacionales','El mundo en la semana','Último valor y variación semanal (o del último día cuando no hay dato semanal).')+
+    `<div class="sl-tiles">${Object.keys(G).map(g=>{const r=mac.filter(x=>x.grupo===g);return r.length?`<div class="sl-gh">${G[g]}</div>`+r.map(x=>{const v=x.sem!=null?x.sem:x.var;return `<div class="sl-tile"><div class="n" title="${esc(x.nombre)}">${esc(x.nombre)}</div><div class="x">${vnum(x.valor,x.valor>1000?0:2)}</div><div class="d ${vcls(v)}">${pc(v)}${x.sem!=null?' sem.':' día'}</div></div>`}).join(''):''}).join('')}</div>`]);
+  // 7. agenda
+  const ag=w.agenda||{}, ch=ag.cheques||[], ba=ag.balances||[], byD={};ch.forEach(c=>{(byD[c.fecha]=byD[c.fecha]||[]).push(c)});
+  const dias=Object.entries(byD);
+  S.push(['Agenda',cab('Agenda de la semana','Lo que viene','Acreditación de cheques y presentación de balances de empresas en cartera.')+
+    `<div class="sl-body c2b"><div><div class="rsub">Acreditación de cheques</div>${dias.length?tbl([['Fecha','l'],['Cheques'],['Librador','l'],['Nominal']],dias.slice(0,9).map(([f,l])=>`<tr><td class="l">${esc(fCorta(f))}</td><td class="mono">${l.length}</td><td class="l">${esc(cortar([...new Set(l.map(c=>c.librador))].join(', '),48))}</td><td class="mono">${nf(l.reduce((s,c)=>s+c.nominal,0))}</td></tr>`))+(dias.length>9?`<p class="note">Y ${dias.length-9} fechas más (ver Alertas).</p>`:''):'<p class="note">Sin acreditaciones previstas.</p>'}</div>
+    <div><div class="rsub">Presentación de balances</div>${ba.length?tbl([['Fecha','l'],['Ticker','l'],['Empresa','l']],ba.slice(0,10).map(b=>`<tr><td class="l">${esc(fCorta(b.fecha))}</td><td class="l"><span class="tk">${esc(b.ticker)}</span></td><td class="l">${esc(cortar(b.empresa||'',40))}</td></tr>`)):'<p class="note">Sin presentaciones previstas en los próximos 7 días.</p>'}</div></div>`]);
+  // 8. titulares
+  const nw=(w.noticias||[]).slice(0,8);
+  S.push(['Titulares',cab('Titulares','Lo que dejaron los últimos días','Selección automática de noticias de mercados y de las empresas en cartera.')+
+    (nw.length?`<ul class="sl-news">${nw.map(x=>`<li><a href="${href(x.link)}" target="_blank" rel="noopener">${esc(x.titulo)}</a><span>${esc(x.fuente)}${x.fecha?' · '+esc(dmy(x.fecha).slice(0,5)):''}${x.traducido?' · traducido del inglés':''}</span></li>`).join('')}</ul>`:'<p class="note">Sin titulares relevantes en el período.</p>')]);
+  // 9. notas
+  S.push(['Notas',cab('Notas','Metodología y fuentes','')+`<div class="sl-notes"><p><b>Nota metodológica.</b> Resultado semanal calculado con los cierres registrados por el sistema al final de cada rueda: variación de precios × tenencia actual, más la renta y amortización de bonos cobradas en la semana. No incluye cauciones, dinero, cheques ni futuros.</p>
+    <p><b>Fuentes:</b> ${esc((w.fuentes||[]).join(' · '))}.</p><p>Información de carácter informativo, elaborada con datos públicos y la tenencia de las cuentas administradas. No constituye recomendación de inversión. Los precios pueden tener demoras de hasta 20 minutos.</p></div>`]);
+  const n=S.length; if(DIAPO>=n)DIAPO=0;
   PENDING.push(()=>{chart('sem-cta',hbar(cu.map(c=>c.cuenta+' '+(ACC[c.cuenta]?ACC[c.cuenta].s:'')),cu.map(c=>c.aporte),fA));
-    if(serie.length>1)chart('sem-rp',{type:'line',data:{labels:serie.map(s=>fCorta(s.fecha)),datasets:[{data:serie.map(s=>s.riesgo),borderColor:css('--accent'),backgroundColor:'rgba(31,78,140,.08)',fill:true,tension:.25,pointRadius:3}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}}}}})});
-  return `<article class="report">${repHead('Informe Semanal',w,'período: '+esc(desde)+' al '+esc(fCorta(per.hasta)),sel)}
-  ${sec(1,'Síntesis',`<ul class="rsyn">${syn.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`,per.baseNasini?'La comparación toma como base el último Resumen de Posiciones de Nasini porque todavía no hay una semana completa de cierres registrados.':'')}
-  ${sec(2,'Resultado por cuenta',`<div class="grid2"><div>${tbl([['Cuenta','l'],['Resultado'],['Var. %'],['Capital total']],(w.cuentas||[]).map(c=>`<tr><td class="l"><b>${esc(c.cuenta)}</b> · ${esc(c.nombre||'')}</td><td class="mono ${vcls(c.aporte)}"${c.cupones?` title="Incluye ${esc(sgnA(c.cupones))} de renta y amortización cobradas"`:''}>${sgnA(c.aporte)}${c.cupones?'<sup class="hint">*</sup>':''}</td><td class="mono ${vcls(c.pct)}">${pc(c.pct)}</td><td class="mono">${fA(c.capital)}</td></tr>`).concat([`<tr class="sub"><td class="l">Total</td><td class="mono ${vcls(t.aporte)}">${sgnA(t.aporte)}</td><td class="mono ${vcls(t.pct)}">${pc(t.pct)}</td><td class="mono">${fA(t.capital)}</td></tr>`]))}</div><div class="chart"><canvas id="sem-cta"></canvas></div></div>`,'Resultado por precio: variación de precios × tenencia actual, más la renta y amortización de bonos cobradas en la semana (* ver detalle). No incluye cauciones, dinero, cheques ni futuros.')}
-  ${sec(3,'Principales contribuciones',`<div class="grid2"><div><div class="rsub">Suman</div>${tbl([['Especie','l'],['Var. %'],['Aporte']],(w.suman||[]).map(x=>`<tr><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${esc(x.cuentas.join(', '))}${x.cupon?' · incl. renta/amort. '+esc(sgnA(x.cupon)):''}</span></td><td class="mono ${vcls(x.varTotal!=null?x.varTotal:x.varSem)}" title="${x.cupon?'Variación del precio '+esc(pc(x.varSem))+' más lo cobrado':''}">${pc(x.varTotal!=null?x.varTotal:x.varSem)}</td><td class="mono pos">${sgnA(x.aporte)}</td></tr>`))}</div><div><div class="rsub">Restan</div>${tbl([['Especie','l'],['Var. %'],['Aporte']],(w.restan||[]).map(x=>`<tr><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${esc(x.cuentas.join(', '))}${x.cupon?' · incl. renta/amort. '+esc(sgnA(x.cupon)):''}</span></td><td class="mono ${vcls(x.varTotal!=null?x.varTotal:x.varSem)}" title="${x.cupon?'Variación del precio '+esc(pc(x.varSem))+' más lo cobrado':''}">${pc(x.varTotal!=null?x.varTotal:x.varSem)}</td><td class="mono neg">${sgnA(x.aporte)}</td></tr>`))}</div></div>`)}
-  ${sec(4,'Mercado en la semana',`${mi&&mf?tbl([['Indicador','l'],['Inicio'],['Cierre'],['Variación']],[
-      ['Riesgo país (pb)',mi.riesgo&&mi.riesgo.valor,mf.riesgo&&mf.riesgo.valor,0],['Dólar MEP',mi.mep,mf.mep,2],['S&P 500',mi.spx&&mi.spx.valor,mf.spx&&mf.spx.valor,0]
-    ].map(([n,a,b,d])=>`<tr><td class="l">${n}</td><td class="mono">${vnum(a,d)}</td><td class="mono">${vnum(b,d)}</td><td class="mono ${vcls(a&&b?b-a:null)}">${a&&b?pc((b/a-1)*100):'—'}</td></tr>`)):''}${serie.length>1?`<div class="chart"><canvas id="sem-rp"></canvas></div><p class="rnote">Riesgo país al cierre de cada rueda (pb).</p>`:''}<div class="rsub">Mercados internacionales</div><div class="grid2"><div>${macroTabla(w.macro||[],['eeuu','riesgo'])}</div><div>${macroTabla(w.macro||[],['commodities','global'])}</div></div>`)}
-  ${sec(5,'Agenda de la semana',agendaBloque(w.agenda,'Acreditación de cheques'))}
-  ${sec(6,'Titulares de los últimos días',noticiasLista(w.noticias))}
-  ${repFoot(w,'Resultado semanal calculado con los cierres registrados por el sistema al final de cada rueda.')}</article>`;
+    if(ct.length)chart('sem-con',hbar(ct.map(x=>x.ticker),ct.map(x=>x.aporte),fA));
+    if(serie.length>1)chart('sem-rp',{type:'line',data:{labels:serie.map(s=>fCorta(s.fecha)),datasets:[{data:serie.map(s=>s.riesgo),borderColor:css('--accent'),backgroundColor:'rgba(31,78,140,.08)',fill:true,tension:.25,pointRadius:4}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>nf(v,0)}}}}});
+    deckInit()});
+  return `<div class="deck" id="deck"><div class="deck-bar"><div class="dk-l">${sel}<button type="button" class="btn dk-nav" id="dk-prev" aria-label="Diapositiva anterior">‹ Anterior</button><span class="dk-cnt dk-nav" id="dk-cnt"></span><button type="button" class="btn dk-nav" id="dk-next" aria-label="Diapositiva siguiente">Siguiente ›</button></div>
+    <div class="dk-r"><button type="button" class="btn dk-nav" id="dk-full">Pantalla completa</button><button type="button" class="btn" onclick="window.print()">Imprimir / PDF</button></div></div>
+    <div class="deck-stage" id="dk-stage">${S.map((s,i)=>`<section class="slide ${s[2]||''}" data-i="${i}" aria-label="${esc(s[0])}">${s[1]}${s[2]?'':pie((i+1)+' / '+n)}</section>`).join('')}</div>
+    <div class="deck-dots" id="dk-dots">${S.map((s,i)=>`<button type="button" data-i="${i}">${i+1}. ${esc(s[0])}</button>`).join('')}</div></div>`;
 }
+// Escala las diapositivas (diseñadas a 1280×720) al ancho disponible; en pantallas angostas se apilan.
+function deckFit(){
+  const d=document.getElementById('deck');if(!d)return;
+  const st=document.getElementById('dk-stage'),full=document.fullscreenElement===st;
+  const flow=!full&&d.clientWidth<760;d.classList.toggle('flow',flow);
+  const sl=st.querySelectorAll('.slide');
+  sl.forEach((s,i)=>s.classList.toggle('on',flow||i===DIAPO));
+  if(flow){st.style.height='';Object.values(CH).forEach(c=>{try{c.resize()}catch(e){}});return}
+  const W=full?window.innerWidth:st.clientWidth,H=full?window.innerHeight:Infinity,k=Math.min(W/1280,H/720);
+  sl.forEach(s=>{s.style.transform=full?`translate(-50%,-50%) scale(${k})`:`scale(${k})`});
+  if(!full)st.style.height=720*k+'px';
+  document.getElementById('dk-cnt').textContent=(DIAPO+1)+' / '+sl.length;
+  document.getElementById('dk-prev').disabled=DIAPO===0;document.getElementById('dk-next').disabled=DIAPO===sl.length-1;
+  document.querySelectorAll('#dk-dots button').forEach(b=>b.classList.toggle('on',+b.dataset.i===DIAPO));
+  ['sem-cta','sem-con','sem-rp'].forEach(id=>{if(CH[id])try{CH[id].resize()}catch(e){}});
+}
+function deckIr(i){const n=document.querySelectorAll('#dk-stage .slide').length;DIAPO=Math.max(0,Math.min(n-1,i));deckFit()}
+function deckInit(){
+  const d=document.getElementById('deck');if(!d)return;
+  document.getElementById('dk-prev').onclick=()=>deckIr(DIAPO-1);
+  document.getElementById('dk-next').onclick=()=>deckIr(DIAPO+1);
+  document.getElementById('dk-dots').onclick=e=>{const b=e.target.closest('button');if(b)deckIr(+b.dataset.i)};
+  const st=document.getElementById('dk-stage');
+  document.getElementById('dk-full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(st.requestFullscreen)st.requestFullscreen().catch(()=>{})};
+  st.onclick=e=>{if(document.fullscreenElement===st&&!e.target.closest('a'))deckIr(e.clientX>window.innerWidth/3?DIAPO+1:DIAPO-1)};
+  let x0=null;st.ontouchstart=e=>{x0=e.touches[0].clientX};st.ontouchend=e=>{if(x0==null||d.classList.contains('flow'))return;const dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>50)deckIr(DIAPO+(dx<0?1:-1));x0=null};
+  deckFit();
+}
+window.addEventListener('resize',()=>deckFit());
+document.addEventListener('fullscreenchange',()=>setTimeout(deckFit,50));
+document.addEventListener('keydown',e=>{const dk=document.getElementById('deck');if(!dk||(dk.offsetParent===null&&!document.fullscreenElement))return;if(/INPUT|SELECT|TEXTAREA/.test((e.target.tagName||'')))return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'){deckIr(DIAPO+1);e.preventDefault()}else if(e.key==='ArrowLeft'||e.key==='PageUp'){deckIr(DIAPO-1);e.preventDefault()}});
+window.addEventListener('beforeprint',()=>{document.querySelectorAll('#dk-stage .slide').forEach(s=>s.classList.add('on'))});
+window.addEventListener('afterprint',()=>deckFit());
 
 // ═══════════ carga ═══════════
 function renderTop(){
