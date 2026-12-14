@@ -44,8 +44,13 @@ valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de
 - Hoja **Balances** de la planilla (se crea sola): `Fecha | Ticker | Empresa | Período | Análisis (Markdown)`, un análisis por fila.
   El Markdown admite títulos (`#` a `####`), párrafos, **negrita**, *cursiva*, enlaces `https://`, listas, tablas con `|` y citas `>`.
   Una celda admite hasta 50.000 caracteres.
-- Los carga la tarea programada de Claude **"Balances de empresas en cartera"** (lunes a viernes a la noche): busca las empresas
-  en cartera que presentaron balance y agrega una fila por cada una. También se pueden agregar filas a mano.
+- Los genera la propia app, sin tareas externas: el disparador `balancesIA` (cada hora) detecta con TradingView qué empresas
+  en cartera presentaron balance después de su último análisis y, desde las 21 h, manda hasta 3 por día a Claude por la API de
+  lotes con búsqueda web; alrededor de una hora después agrega los análisis a la hoja. Las empresas en cartera sin ningún
+  análisis (balance de los últimos 120 días) se completan de a 3 por día. Requiere la propiedad `ANTHROPIC_API_KEY` (la misma
+  de la portada de los informes); también se puede lanzar desde el menú Carteras → "Analizar balances de empresas en cartera".
+  A Claude se le pasan solo datos agregados de la cartera (cantidad de cuentas, peso promedio y resultado), sin nombres.
+  También se pueden agregar filas a mano.
 - La app muestra el análisis más nuevo de cada empresa (los anteriores, en el selector de versiones), la tenencia actual de las
   cuentas en esa empresa con los precios del día y los próximos balances de lo que hay en cartera (60 días, TradingView).
 - En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.
