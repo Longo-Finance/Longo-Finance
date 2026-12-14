@@ -31,8 +31,8 @@ implementación, así que el link no cambia.
 4. GitHub → **Actions → Publicar en Apps Script → Run workflow** para probar.
 
 ## Informe semanal (presentación)
-Se ve como una presentación de 9 diapositivas 16:9: portada, síntesis, resultado por cuenta, contribuciones, mercado local,
-mercados internacionales, agenda, titulares y notas. Se navega con los botones, las flechas del teclado o deslizando el dedo;
+Se ve como una presentación compacta de 4 diapositivas 16:9: resumen (resultado, claves y mercado), carteras (resultado por
+cuenta y especies que más sumaron y restaron), mercados (riesgo país, MEP y el mundo) y agenda con titulares. Se navega con los botones, las flechas del teclado o deslizando el dedo;
 tiene pantalla completa e "Imprimir / PDF" genera una página por diapositiva. En el teléfono las diapositivas se apilan.
 
 ## Informes premarket y postmarket (estilo diario)
