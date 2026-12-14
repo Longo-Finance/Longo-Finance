@@ -6,6 +6,10 @@
 name: Robot de Nasini
 
 on:
+  # Solo para que GitHub registre el robot al cambiar este archivo: en ese caso no hace nada (ver "if" del trabajo).
+  push:
+    branches: [main]
+    paths: [".github/workflows/nasini.yml"]
   workflow_dispatch:
     inputs:
       desde:
@@ -26,6 +30,7 @@ permissions:
 
 jobs:
   nasini:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

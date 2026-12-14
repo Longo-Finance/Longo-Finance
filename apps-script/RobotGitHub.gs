@@ -23,14 +23,31 @@ function configurarRobotGitHub() {
   if (r.getSelectedButton() !== ui.Button.OK || !r.getResponseText().trim()) return;
   const P = PropertiesService.getScriptProperties();
   P.setProperty('NASINI_GH_TOKEN', r.getResponseText().trim());
+  // 1) La llave ve el repositorio.
+  try { ghApi_('get', ''); } catch (e) {
+    P.deleteProperty('NASINI_GH_TOKEN');
+    return ui.alert('Robot de Nasini en GitHub', 'La llave no tiene acceso al repositorio ' + GH_REPO + ' (' + e.message + ').\n' +
+      'Crear una llave nueva eligiendo en "Resource owner" la organización Longo-Finance (no el usuario), en "Repository access" ' +
+      'el repositorio Longo-Finance y en permisos "Actions: Read and write". Si queda pendiente de aprobación, aprobarla en la ' +
+      'configuración de la organización.', ui.ButtonSet.OK);
+  }
+  // 2) La llave tiene permiso sobre Actions y GitHub ya registró el robot.
   try {
     const w = ghApi_('get', '/actions/workflows/' + GH_WORKFLOW);
     ui.alert('Robot de Nasini en GitHub', 'Conexión correcta (' + w.name + ').\nDesde ahora, los días hábiles a las 18:00 la planilla ' +
-      'corre el robot en GitHub y carga el resultado sola. Para probarlo ya: menú Carteras → "Correr el robot de Nasini ahora".', ui.ButtonSet.OK);
+      'corre el robot en GitHub y carga el resultado sola. Para probarlo ya: menú Carteras → "Correr el robot de Nasini ahora (GitHub)".', ui.ButtonSet.OK);
   } catch (e) {
-    P.deleteProperty('NASINI_GH_TOKEN');
-    ui.alert('Robot de Nasini en GitHub', 'No se pudo conectar: ' + e.message + '\nRevisar que el token tenga acceso a ' + GH_REPO +
-      ' con permiso "Actions: lectura y escritura".', ui.ButtonSet.OK);
+    let actions = true;
+    try { ghApi_('get', '/actions/workflows'); } catch (x) { actions = false; }
+    if (!actions) {
+      P.deleteProperty('NASINI_GH_TOKEN');
+      return ui.alert('Robot de Nasini en GitHub', 'La llave ve el repositorio pero no tiene permiso sobre Actions (' + e.message + ').\n' +
+        'Crear una llave nueva con el permiso "Actions: Read and write".', ui.ButtonSet.OK);
+    }
+    // La llave está bien: se guarda igual y el robot se usa apenas GitHub lo registre.
+    ui.alert('Robot de Nasini en GitHub', 'La llave está bien y quedó guardada, pero GitHub todavía no registró el robot ' +
+      '(".github/workflows/' + GH_WORKFLOW + '": ' + e.message + ').\nApenas aparezca "Robot de Nasini" en ' +
+      'github.com/' + GH_REPO + '/actions, la planilla lo empieza a usar sola.', ui.ButtonSet.OK);
   }
 }
 function correrRobotGitHubAhora() {
@@ -188,7 +205,7 @@ function ghHeaders_() {
 function ghApi_(metodo, ruta, cuerpo) {
   const o = { method: metodo, headers: ghHeaders_(), muteHttpExceptions: true };
   if (cuerpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(cuerpo); }
-  const r = UrlFetchApp.fetch('https://api.github.com/repos/' + GH_REPO + ruta, o), c = r.getResponseCode();
+  const r = UrlFetchApp.fetch('https://api.github.com/repos/' + GH_REPO + (ruta || ''), o), c = r.getResponseCode();
   if (c >= 300) {
     let m = ''; try { m = JSON.parse(r.getContentText()).message; } catch (e) { m = r.getContentText().slice(0, 120); }
     throw new Error('GitHub ' + c + (m ? ': ' + m : ''));
