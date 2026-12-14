@@ -696,12 +696,26 @@ def guardar_carga(C, fecha):
     if drive is None:
         print("No encontré Google Drive para escritorio en la Mac: el archivo quedó solo en", local)
         return None
-    drive.mkdir(parents=True, exist_ok=True)
     tmp = drive / f".nasini_{fecha:%Y%m%d}.tmp"
-    tmp.write_text(texto, encoding="utf-8")
     final = drive / f"nasini_{fecha:%Y%m%d}.json"
-    tmp.replace(final)      # aparece completo de una vez (Drive no sube un archivo a medio escribir)
-    return final
+    try:
+        drive.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(texto, encoding="utf-8")
+        try:
+            tmp.replace(final)      # aparece completo de una vez (Drive no sube un archivo a medio escribir)
+        except PermissionError:
+            # Google Drive para escritorio no deja renombrar encima de un archivo que ya existe (segunda corrida
+            # del mismo día): se borra el anterior y se renombra.
+            final.unlink(missing_ok=True)
+            tmp.rename(final)
+        return final
+    except OSError as e:
+        print("No se pudo guardar en Drive:", e, "· el archivo quedó en", local)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
 
 
 def limpiar_archivos(hoy=None):
