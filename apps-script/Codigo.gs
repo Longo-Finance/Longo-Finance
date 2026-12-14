@@ -1316,7 +1316,7 @@ const BAL_FORMATO = [
   '## Análisis integral (estructura Wall Street)',
   'Párrafo inicial: precio y variación, P/E sobre 12 meses y sobre el próximo año, consenso de analistas (cantidad, recomendación, objetivo promedio y recorrido) y una **Opinión:** de una oración.',
   '### 1. Negocio, foso y sector — tabla | Tema | Lectura | (Modelo e ingresos, Ventaja competitiva, Tendencias del sector); después "**Foso competitivo** (opinión, 1–10):" y tabla | Criterio | Nota | Por qué | (Marca, Efectos de red, Costos de cambio, Ventaja de costos, Patentes y tecnología, **Total** con el promedio y la comparación con pares).',
-  '### 2. Salud financiera (5 años) — un párrafo con crecimiento compuesto de ingresos, utilidad neta, flujo libre, márgenes, ROE y deuda, y una **Lectura:** en negrita.',
+  '### 2. Salud financiera (5 años) — primero un gráfico de ingresos y flujo libre de los últimos 5 años (bloque grafico, tipo barras); después un párrafo con crecimiento compuesto de ingresos, utilidad neta, flujo libre, márgenes, ROE y deuda, y una **Lectura:** en negrita.',
   '### 3. Valoración y escenarios — tabla | Método | Bajista | Base | Alcista | (múltiplo de salida sobre EPS del próximo año, DCF simplificado, objetivo de analistas); párrafo con los supuestos del DCF (estimación propia) y la comparación de P/E con pares; **Conclusión (opinión):**.',
   '### 4. Riesgos (de mayor a menor) — lista numerada de 4 a 6.',
   '### 5. Potencial a 5–10 años — un párrafo.',
@@ -1329,7 +1329,7 @@ const BAL_FORMATO = [
   '## Valuación: cuántas veces beneficios cotiza — párrafo y tabla | Métrica | Valor | Comentario | (precio de referencia, EPS 12 meses, P/E trailing, P/E próximos 12 meses, P/E mediana 5 años, pares, flujo de caja libre, deuda y caja); párrafo de interpretación.',
   '## Por qué <sube/cae> la acción — párrafo; **Hechos reportados** (lista con subtítulos en negrita) e **Interpretación (opinión, no dato)** (lista); "Fuentes: [..](https://..), …".',
   '## Qué mirar para las carteras (CEDEAR TICKER) — párrafo, tabla | Camino | Qué se gana | Qué se arriesga | (Mantener / promediar y Reducir / esperar), "Para el asesor, lo que conviene vigilar:" con 3 o 4 puntos, y "Esto es apoyo de análisis, no asesoramiento financiero; la decisión es del asesor según el perfil de cada cliente."',
-  '## Guidance y proyecciones de analistas — párrafo; **Guía de la empresa** con tabla | Concepto | Guía actual | Guía previa o referencia | Lectura |; "Fuente: …"; **Qué proyectan los analistas** con tabla | Métrica | Consenso | Guía de la empresa | Lectura | (incluye Recomendación y Precio objetivo); "Interpretación: …".',
+  '## Guidance y proyecciones de analistas — párrafo; **Guía de la empresa** con tabla | Concepto | Guía actual | Guía previa o referencia | Lectura |; "Fuente: …"; **Qué proyectan los analistas** con tabla | Métrica | Consenso | Guía de la empresa | Lectura | (incluye Recomendación y Precio objetivo); un gráfico del precio objetivo (bloque grafico, tipo objetivo); "Interpretación: …".',
   '## Fuentes y datos no verificados — lista con enlaces y qué se tomó de cada una, y un párrafo "Limitaciones: …".',
 ].join('\n');
 const BAL_SISTEMA = 'Sos analista de research de acciones y escribís, en español rioplatense formal, el análisis del último balance de una empresa ' +
@@ -1340,6 +1340,10 @@ const BAL_SISTEMA = 'Sos analista de research de acciones y escribís, en españ
   'Nunca recomiendes vender una posición que está en pérdida, ni des órdenes o propuestas de trade concretas. Cifras con coma decimal y punto de miles. ' +
   'La respuesta final es solo el documento en Markdown (sin texto antes ni después), con esta estructura exacta, en este orden:\n' + BAL_FORMATO +
   '\nMarkdown permitido: títulos #, ##, ###, párrafos, **negrita**, *cursiva*, enlaces [texto](https://…), listas, tablas con | y citas >. Nada de HTML ni imágenes. ' +
+  'Los gráficos van como bloque de código con la etiqueta grafico y un JSON adentro, seguido de una cita "> Fuente del gráfico: …". Dos tipos: ' +
+  '{"tipo":"barras","titulo":"Empresa: ingresos y flujo libre, 2021–2025","subtitulo":"USD mil M, año fiscal. Fuente: …","series":["Ingresos","Flujo libre"],"filas":[{"x":"2021","valores":[29.9,0.3]}]} ' +
+  'y {"tipo":"objetivo","titulo":"El objetivo promedio para Empresa es USD 84,5, 28% sobre el precio","subtitulo":"Precio objetivo de los analistas, USD","minimo":57,"promedio":84.54,"maximo":125,"precio":65.85}. ' +
+  'Números en el JSON con punto decimal; solo datos verificados. ' +
   'Largo total: entre 12.000 y 30.000 caracteres.';
 const BAL_ETF = ['SPY', 'QQQ', 'DIA', 'IWM', 'EEM', 'EWZ', 'XLE', 'XLF', 'ARKK', 'GLD', 'SLV', 'IBIT', 'ETHA', 'VIST_ETF'];
 
@@ -1348,8 +1352,8 @@ function balancesIA() {   // la llama el disparador cada hora
   try { balancesIA_(false); } catch (e) { console.warn('Balances con Claude: ' + e.message); }
 }
 // Carga de análisis hechos fuera de la app: un archivo "balances-importar.json" en Drive con filas
-// [fecha AAAA-MM-DD, ticker, empresa, período, Markdown]. Se agregan a la hoja Balances (sin repetir ticker, fecha y período)
-// y el archivo va a la papelera. Así los datos viajan por Drive y nunca por el repositorio.
+// [fecha AAAA-MM-DD, ticker, empresa, período, Markdown]. Se agregan a la hoja Balances; si ya hay uno con el mismo ticker,
+// fecha y período, se reemplaza su texto. El archivo va a la papelera. Así los datos viajan por Drive y nunca por el repositorio.
 function importarBalancesDrive_(ss) {
   const it = DriveApp.getFilesByName('balances-importar.json');
   let n = 0;
@@ -1357,11 +1361,14 @@ function importarBalancesDrive_(ss) {
     const f = it.next();
     if (f.isTrashed()) continue;
     const filas = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
-    const ya = new Set(filasBalances_(ss).map(b => b.ticker + '|' + b.fecha + '|' + b.periodo));
-    const nuevas = filas.filter(r => Array.isArray(r) && r.length >= 5 && /^\d{4}-\d\d-\d\d$/.test(r[0]) && String(r[4]).length < 50000)
-      .map(r => [r[0], String(r[1]).toUpperCase(), r[2], r[3], r[4]]).filter(r => !ya.has(r[1] + '|' + r[0] + '|' + r[3]));
-    if (nuevas.length) { const sh = hojaBalances_(ss); sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 5).setValues(nuevas); }
-    n += nuevas.length;
+    const sh = hojaBalances_(ss), ya = {};
+    filasBalances_(ss).forEach(b => { ya[b.ticker + '|' + b.fecha + '|' + b.periodo] = b.fila; });
+    const validas = filas.filter(r => Array.isArray(r) && r.length >= 5 && /^\d{4}-\d\d-\d\d$/.test(r[0]) && String(r[4]).length < 50000)
+      .map(r => [r[0], String(r[1]).toUpperCase(), r[2], r[3], r[4]]);
+    const nuevas = [];
+    validas.forEach(r => { const fila = ya[r[1] + '|' + r[0] + '|' + r[3]]; if (fila) sh.getRange(fila, 5).setValue(r[4]); else nuevas.push(r); });
+    if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 5).setValues(nuevas);
+    n += validas.length;
     f.setTrashed(true);
   }
   if (n) console.log('Análisis de balances importados de Drive: ' + n);

@@ -159,6 +159,7 @@ tr.click{cursor:pointer}
 .md h4{font-size:14px;font-weight:700;margin:16px 0 6px}
 .md p{margin:0 0 10px}.md ul,.md ol{margin:0 0 12px;padding-left:22px;display:grid;gap:4px}
 .md a{color:var(--accent)}.md hr{border:0;border-top:1px solid var(--border);margin:18px 0}
+.md figure.graf{margin:4px 0 6px;padding:8px 6px 4px;background:var(--surface);border:1px solid var(--border);border-radius:8px}.md figure.graf{overflow-x:auto}.md figure.graf svg{display:block;width:100%;min-width:560px;height:auto;max-width:760px;margin:0 auto}.md figure.graf+blockquote{font-size:12px}
 .md blockquote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--accent2);color:var(--muted);background:var(--surface2);border-radius:0 6px 6px 0}
 .md code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--surface2);padding:1px 4px;border-radius:4px}
 .md .tw{margin:4px 0 14px}.md table{font-size:13px}.md td,.md th{text-align:left;white-space:normal;vertical-align:top;line-height:1.45}
@@ -869,6 +870,34 @@ function mdInline(t){
      .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g,'$1<i>$2</i>');
   return t.replace(/\u0000(\d+)\u0000/g,(m,i)=>L[+i]);
 }
+// Gráficos de los análisis: SVG ya armado (importado del documento) o bloque ```grafico con datos (JSON).
+function svgSeguro(t){
+  t=String(t||'').trim();if(!/^<svg[\s>]/i.test(t))return '';
+  return t.replace(/<(script|foreignObject|iframe|style)[\s\S]*?<\/\1>/gi,'').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi,'').replace(/(href\s*=\s*["'])\s*javascript:[^"']*/gi,'$1#');
+}
+function graficoSvg(t){
+  let g;try{g=JSON.parse(t)}catch(e){return ''}
+  const X=s=>esc(String(s==null?'':s)), num=v=>typeof v==='number'&&isFinite(v);
+  const f=v=>(Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=1?v.toFixed(1):v.toFixed(2)).replace('.',',');
+  const head=(W,H)=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${X(g.titulo)}" font-size="11" font-family="Inter,system-ui,sans-serif"><text x="16" y="22" font-size="15" fill="var(--text)">${X(g.titulo)}</text><text x="16" y="40" fill="var(--muted)">${X(g.subtitulo)}</text>`;
+  if(g.tipo==='objetivo'){
+    const lo=+g.minimo, hi=+g.maximo, av=+g.promedio, px=+g.precio;if(![lo,hi,av,px].every(num))return '';
+    const a=Math.min(lo,px)*0.95, b=Math.max(hi,px)*1.03, x=v=>50+(v-a)/(b-a)*660, up=(av/px-1)*100;
+    return head(760,200)+`<rect x="${x(lo)}" y="100" width="${x(hi)-x(lo)}" height="26" fill="var(--accent2)"><title>Mínimo ${f(lo)} – máximo ${f(hi)}</title></rect><line x1="${x(av)}" x2="${x(av)}" y1="88" y2="138" stroke="var(--accent)" stroke-width="4"></line><text x="${x(av)}" y="80" text-anchor="middle" fill="var(--text)">promedio ${f(av)} (${up>=0?'+':'−'}${Math.abs(up).toFixed(0)}% vs. precio)</text><line x1="${x(px)}" x2="${x(px)}" y1="88" y2="138" stroke="var(--text)" stroke-width="2.5"></line><text x="${x(px)}" y="170" text-anchor="middle" fill="var(--muted)">precio ${f(px)}</text><text x="${x(lo)}" y="152" text-anchor="middle" fill="var(--text)">mín ${f(lo)}</text><text x="${x(hi)}" y="152" text-anchor="middle" fill="var(--text)">máx ${f(hi)}</text></svg>`;
+  }
+  const S=(g.series||[]).slice(0,3), F=(g.filas||[]).slice(0,12);
+  if(!S.length||!F.length)return '';
+  const W=760,H=320,l=40,r=16,t0=74,bt=46, vals=F.flatMap(p=>(p.valores||[]).filter(num));
+  const mx=Math.max(...vals,0), mn=Math.min(...vals,0);if(mx===mn)return '';
+  const y=v=>t0+(mx-v)/(mx-mn)*(H-t0-bt), band=(W-l-r)/F.length, bw=Math.min(band*0.8/S.length,46);
+  const col=['var(--accent2)','var(--accent)','var(--yellow)'];
+  let o=head(W,H)+S.map((s,k)=>`<rect x="${W-110*(S.length-k)}" y="50" width="10" height="10" fill="${col[k]}"></rect><text x="${W-110*(S.length-k)+14}" y="59" fill="var(--muted)">${X(s)}</text>`).join('')+`<line x1="${l}" x2="${W-r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--border)"></line>`;
+  F.forEach((p,i)=>{const cx=l+band*i+band/2, x0=cx-bw*S.length/2-(S.length-1);
+    S.forEach((s,k)=>{const v=(p.valores||[])[k];if(!num(v))return;const bx=x0+k*(bw+2), top=Math.min(y(v),y(0));
+      o+=`<rect x="${bx}" y="${top}" width="${bw}" height="${Math.max(Math.abs(y(v)-y(0)),1)}" fill="${col[k]}"><title>${X(p.x)}: ${X(s)} ${f(v)}</title></rect><text x="${bx+bw/2}" y="${v>=0?top-4:y(v)+13}" text-anchor="middle" fill="var(--text)">${f(v)}</text>`});
+    o+=`<text x="${cx}" y="${H-8}" text-anchor="middle" fill="var(--muted)">${X(p.x)}</text>`});
+  return o+'</svg>';
+}
 function md(src){
   const ls=String(src||'').replace(/\r/g,'').split('\n'), out=[];
   const celdas=l=>l.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'));
@@ -887,9 +916,13 @@ function md(src){
       while(i<ls.length&&/^\s*([-*+]|\d+[.)])\s+/.test(ls[i])){it.push(ls[i].replace(/^\s*([-*+]|\d+[.)])\s+/,''));i++;
         while(i<ls.length&&ls[i].trim()&&/^\s{2,}\S/.test(ls[i])&&!/^\s*([-*+]|\d+[.)])\s+/.test(ls[i])){it[it.length-1]+=' '+ls[i].trim();i++}}
       out.push(`<${ord?'ol':'ul'}>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</${ord?'ol':'ul'}>`);continue}
+    if(/^\s*```/.test(l)){const lang=l.trim().slice(3).trim().toLowerCase(), b=[];i++;
+      while(i<ls.length&&!/^\s*```/.test(ls[i])){b.push(ls[i]);i++}i++;
+      const g=lang==='svg'?svgSeguro(b.join('\n')):lang==='grafico'?graficoSvg(b.join('\n')):'';
+      out.push(g?`<figure class="graf">${g}</figure>`:`<pre><code>${esc(b.join('\n'))}</code></pre>`);continue}
     if(/^>\s?/.test(l)){const q=[];while(i<ls.length&&/^>\s?/.test(ls[i])){q.push(ls[i].replace(/^>\s?/,''));i++}out.push(`<blockquote>${mdInline(q.join(' '))}</blockquote>`);continue}
     const p=[];
-    while(i<ls.length&&ls[i].trim()&&!/^(#{1,4}\s|\s*\||\s*([-*+]|\d+[.)])\s+|>|\s*(-{3,}|\*{3,})\s*$)/.test(ls[i])){p.push(ls[i].trim());i++}
+    while(i<ls.length&&ls[i].trim()&&!/^(#{1,4}\s|\s*```|\s*\||\s*([-*+]|\d+[.)])\s+|>|\s*(-{3,}|\*{3,})\s*$)/.test(ls[i])){p.push(ls[i].trim());i++}
     if(!p.length){p.push(l.trim());i++}
     out.push(`<p>${mdInline(p.join(' '))}</p>`);
   }
