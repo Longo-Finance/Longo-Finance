@@ -1,0 +1,71 @@
+# Robot de Nasini en un servidor de GitHub: entra a Nasini en modo solo lectura y deja el resultado para la planilla.
+# No corre solo: lo dispara la planilla (apps-script/RobotGitHub.gs) los días hábiles a las 18:00, y la planilla
+# misma baja el resultado, lo guarda en la carpeta "Nasini automático" de Drive y lo borra de GitHub.
+# Los datos de los clientes no se guardan en el repositorio ni se escriben en el registro; el resultado queda como
+# artefacto privado por un día como máximo (la planilla lo borra apenas lo lee). Los PDF no se suben.
+name: Robot de Nasini
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Fecha AAAA-MM-DD desde la que bajar movimientos (vacío: los últimos 7 días)"
+        required: false
+        default: ""
+      mensual:
+        description: "Mes AAAA-MM del que bajar los datos del informe mensual (vacío: ninguno)"
+        required: false
+        default: ""
+
+concurrency:
+  group: nasini-robot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  nasini:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TZ: America/Argentina/Buenos_Aires
+      NASINI_USUARIO: ${{ secrets.NASINI_USUARIO }}
+      NASINI_CLAVE: ${{ secrets.NASINI_CLAVE }}
+      NASINI_DRIVE: /tmp/nasini/salida
+      NASINI_SALIDA: /tmp/nasini/trabajo
+      DESDE: ${{ inputs.desde }}
+      MES: ${{ inputs.mensual }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preparar el navegador
+        run: |
+          test -n "$NASINI_USUARIO" && test -n "$NASINI_CLAVE" || { echo "::error::Faltan los secretos NASINI_USUARIO y NASINI_CLAVE"; exit 1; }
+          pip install --quiet playwright pypdf
+          python -m playwright install --with-deps chromium
+
+      - name: Posición y movimientos del día
+        run: |
+          mkdir -p "$NASINI_DRIVE"
+          python nasini-auto/nasini.py diario --sin-mensual ${DESDE:+--desde "$DESDE"}
+
+      - name: Datos del informe mensual
+        if: ${{ !cancelled() && inputs.mensual != '' }}
+        run: python nasini-auto/nasini.py mensual --mes "$MES"
+
+      - name: Resultado para la planilla (sin PDF)
+        if: ${{ !cancelled() }}
+        run: find "$NASINI_DRIVE" -type f \( -name '*.pdf' -o -name '.*' \) -delete 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: nasini
+          path: /tmp/nasini/salida
+          retention-days: 1
+          if-no-files-found: ignore

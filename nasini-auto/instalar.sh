@@ -12,10 +12,10 @@ python3 -m venv "$BASE/venv"
 cp "$AQUI/nasini.py" "$BASE/nasini.py"
 cp "$AQUI/posiciones.py" "$BASE/posiciones.py"
 cp "$AQUI/carga.py" "$BASE/carga.py"
-echo "Para que la Mac se despierte sola de lunes a viernes 17:50 (te va a pedir la clave de la Mac):"
-sudo pmset repeat wakeorpoweron MTWRF 17:50:00 || echo "  (no se pudo programar el encendido; el resto funciona igual)"
+echo "Para que la Mac se despierte sola de lunes a viernes 18:35 (te va a pedir la clave de la Mac):"
+sudo pmset repeat wakeorpoweron MTWRF 18:35:00 || echo "  (no se pudo programar el encendido; el resto funciona igual)"
 
-echo "2/3 Programando la corrida diaria (lunes a viernes 18:00, apenas cierra el mercado)…"
+echo "2/3 Programando la corrida diaria (lunes a viernes 18:45, de respaldo: solo si el robot de GitHub no dejó el archivo del día)…"
 PLIST="$HOME/Library/LaunchAgents/com.longo.nasini.plist"
 mkdir -p "$HOME/Library/LaunchAgents"
 sed -e "s#__PY__#$BASE/venv/bin/python#" -e "s#__SCRIPT__#$BASE/nasini.py#" \

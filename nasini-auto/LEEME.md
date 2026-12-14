@@ -1,6 +1,11 @@
-# Nasini automático (Mac)
+# Nasini automático
 
-Entra solo a Nasini de lunes a viernes a las 18:00 (apenas cierra el mercado), en **modo solo lectura**, baja la posición y los
+> **Dónde corre:** el robot corre todos los días hábiles a las 18:00 en un servidor de GitHub, disparado por la planilla
+> (ver "Posiciones y movimientos de Nasini" en el README: secretos `NASINI_USUARIO` / `NASINI_CLAVE` y token en
+> Carteras → Conectar el robot de GitHub). La Mac queda **de respaldo**: corre a las 18:45 (`diario --si-falta`) y, si el
+> archivo del día ya está en Drive, no entra a Nasini. Lo que sigue describe la instalación en la Mac.
+
+Entra solo a Nasini de lunes a viernes (apenas cierra el mercado), en **modo solo lectura**, baja la posición y los
 movimientos de cada cuenta y deja **un archivo por día** en Google Drive para que la planilla "Carteras en vivo" se actualice
 sola. Ya no hace falta cargar movimientos a mano. La contraseña queda en el **Llavero** de la Mac (nunca en un archivo).
 
@@ -21,7 +26,7 @@ sola. Ya no hace falta cargar movimientos a mano. La contraseña queda en el **L
 
 Si se actualiza el programa (versión nueva de esta carpeta), volver a correr `instalar.sh`: no pide la clave de nuevo.
 
-## Qué hace solo (lunes a viernes 18:00, `diario`)
+## Qué hace (`diario`)
 1. Para cada cuenta baja el "Resumen de cuentas → Movimientos detallado" desde la última corrida (con un día de solapamiento,
    así no se pierde nada) y el "Resumen de Posiciones" del día, con los precios de cierre.
 2. Arma `nasini_AAAAMMDD.json` con la posición (especies, cantidades, precios, efectivo, cauciones y cheques) y los
@@ -63,7 +68,7 @@ python3 carga.py ~/Library/Application\ Support/nasini-auto/trabajo/diario/2026-
 ## Avisos
 - Cuentas: lista `CUENTAS` al principio de `nasini.py` (tiene que coincidir con las de la pestaña Cuentas de la planilla).
 - Si Nasini rechaza la clave o pide un código, **no reintenta** (para no bloquear la cuenta) y te avisa con una notificación.
-- La Mac se despierta sola a las 17:50; si estaba apagada a las 18:00, corre apenas se enciende. Si a las 19:30 de un día
+- La Mac se despierta sola a las 18:35; si estaba apagada a las 18:45, corre apenas se enciende (solo si falta el archivo del día). Si a las 19:30 de un día
   hábil la planilla no recibió el archivo, deja un aviso en Alertas.
 - Grabación para diagnóstico: `… nasini.py explorar` abre Nasini logueado y graba lo que la página pide al servidor.
 - Cambiar la clave: `… nasini.py clave`. Desinstalar: `launchctl unload ~/Library/LaunchAgents/com.longo.nasini.plist`.

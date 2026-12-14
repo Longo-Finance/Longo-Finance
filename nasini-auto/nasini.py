@@ -77,8 +77,11 @@ PROHIBIDO = re.compile(r"cargar\s*[óo]rden|[óo]rd\.\s*y\s*op|enviar|confirmar"
 
 
 def avisar(texto):
-    """Notificación de macOS (aparece arriba a la derecha y en el celular si está vinculado)."""
+    """Notificación de macOS (aparece arriba a la derecha y en el celular si está vinculado). En otro sistema
+    (el servidor de GitHub), solo la escribe en el registro."""
     print(texto)
+    if sys.platform != "darwin":
+        return
     try:
         subprocess.run(["osascript", "-e",
                         f'display notification "{texto}" with title "Nasini automático"'],
@@ -88,7 +91,11 @@ def avisar(texto):
 
 
 def leer_clave():
-    """Devuelve (usuario, contraseña) desde el Llavero."""
+    """Devuelve (usuario, contraseña): de NASINI_USUARIO y NASINI_CLAVE si están (servidor de GitHub, desde sus
+    secretos) o, en la Mac, del Llavero."""
+    import os
+    if os.environ.get("NASINI_USUARIO") and os.environ.get("NASINI_CLAVE"):
+        return limpiar(os.environ["NASINI_USUARIO"]), os.environ["NASINI_CLAVE"]
     r = subprocess.run(["security", "find-generic-password", "-s", SERVICIO],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -798,7 +805,17 @@ def main():
     ap.add_argument("--mes", help="en 'mensual': AAAA-MM (por defecto, el mes anterior)")
     ap.add_argument("--desde", help="en 'diario': fecha AAAA-MM-DD desde la que bajar movimientos")
     ap.add_argument("--ver", action="store_true", help="en 'diario', mostrar la ventana")
+    ap.add_argument("--si-falta", action="store_true",
+                    help="en 'diario', no correr si el archivo de hoy ya está en Drive (lo dejó el robot de GitHub)")
+    ap.add_argument("--sin-mensual", action="store_true",
+                    help="en 'diario', no bajar los datos del mes anterior aunque sea principio de mes")
     a = ap.parse_args()
+
+    if a.comando == "diario" and a.si_falta and not a.desde:
+        drive = carpeta_drive()
+        if drive and (drive / f"nasini_{dt.date.today():%Y%m%d}.json").exists():
+            print("El archivo de hoy ya está en Drive (lo dejó el robot de GitHub): no hace falta entrar a Nasini.")
+            return
 
     if a.comando == "clave":
         return guardar_clave()
@@ -823,7 +840,7 @@ def main():
                 ok = diario(page, dt.date.fromisoformat(a.desde) if a.desde else None)
                 # Los primeros días hábiles del mes, también los datos del mes anterior (una vez).
                 mes = (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
-                if dt.date.today().day <= 5 and not leer_estado().get("mensual_hecho", {}).get(mes):
+                if not a.sin_mensual and dt.date.today().day <= 5 and not leer_estado().get("mensual_hecho", {}).get(mes):
                     ok = mensual(page, mes) and ok
                 try:
                     limpiar_archivos()

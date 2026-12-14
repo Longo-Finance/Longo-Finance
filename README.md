@@ -6,9 +6,11 @@ implementación, así que el link no cambia.
 
 ## Estructura
 - `apps-script/Codigo.gs` — precios (Invertir Online, con Rava de respaldo), alertas de cheques, informes premarket, postmarket y semanal, y datos para la página.
-- `apps-script/CargaNasini.gs` — carga diaria de la posición y los movimientos de Nasini que deja la Mac en Drive.
+- `apps-script/CargaNasini.gs` — carga diaria de la posición y los movimientos de Nasini que deja el robot en Drive.
+- `apps-script/RobotGitHub.gs` — dispara el robot de Nasini en GitHub a las 18:00 y baja su resultado a Drive.
+- `.github/workflows/nasini.yml` — el robot de Nasini corriendo en un servidor de GitHub (lo dispara la planilla).
 - `apps-script/Index.html` — la página.
-- `nasini-auto/` — programa de la Mac que entra a Nasini (solo lectura) todos los días hábiles a las 18:00 (ver `nasini-auto/LEEME.md`).
+- `nasini-auto/` — robot que entra a Nasini (solo lectura): corre en GitHub y, de respaldo, en la Mac a las 18:45 (ver `nasini-auto/LEEME.md`).
 - `informes/` — informe mensual en PDF por cliente, a partir de los datos del mes que baja la Mac.
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
@@ -92,10 +94,26 @@ Dos agregados opcionales, que se activan en Apps Script → ⚙ Configuración d
   (lista separada por comas, por ejemplo `BCRAoficial,LuisCaputoAR,WSJmarkets`).
 
 ## Posiciones y movimientos de Nasini (automático)
+No depende de ninguna computadora prendida: a las 18:00 la planilla le pide a GitHub que corra el robot
+(`.github/workflows/nasini.yml`), baja el resultado a Drive y lo carga. La Mac queda de respaldo (18:45, solo si el archivo
+del día no llegó).
+
+Configuración, una sola vez:
+1. En GitHub → el repositorio → Settings → Secrets and variables → Actions → **New repository secret**: `NASINI_USUARIO` y
+   `NASINI_CLAVE` (el usuario y la contraseña de Nasini).
+2. En GitHub → foto de perfil → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new
+   token: dueño de recursos *Longo-Finance*, solo el repositorio *Longo-Finance*, permiso **Actions: Read and write**.
+3. En la planilla: **Carteras → Conectar el robot de GitHub** y pegar el token. Para probar: **Carteras → Correr el robot de
+   Nasini ahora (GitHub)**.
+
+Los datos de los clientes no se guardan en el repositorio ni en el registro de la corrida: el resultado queda como artefacto
+privado (un día como máximo) y la planilla lo borra apenas lo baja. Si GitHub rechaza el token o la corrida no puede leer
+Nasini, queda un aviso en Alertas.
 ```
-18:00  Mac (nasini-auto, solo lectura) → baja posición y movimientos de cada cuenta
-       → Drive: "Nasini automático/nasini_AAAAMMDD.json"   (la Mac borra los de más de 7 días)
-c/15'  Apps Script (disparador de precios) → si hay un archivo nuevo, lo aplica una vez
+18:00  Apps Script → dispara el robot en GitHub (nasini-auto, solo lectura): posición y movimientos de cada cuenta
+c/15'  Apps Script → baja el resultado a Drive: "Nasini automático/nasini_AAAAMMDD.json" (borra los de más de 7 días)
+       → si hay un archivo nuevo, lo aplica una vez
+18:45  Mac, de respaldo: solo si el archivo del día no está
 ```
 La carpeta "Nasini automático" va dentro de "Longo Finance - Equipo" (también guarda `mensual/AAAA-MM/`, los datos del
 informe mensual). Se puede mover dentro de Drive sin tocar nada: la planilla la sigue por su identificador.

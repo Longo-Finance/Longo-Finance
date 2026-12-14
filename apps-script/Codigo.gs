@@ -30,6 +30,7 @@ function onOpen() {
     .addItem('Actualizar precios ahora', 'actualizarPreciosAhora')
     .addItem('Revisar alertas ahora', 'revisarAlertasAhora')
     .addItem('Cargar posiciones de Nasini ahora', 'cargarResumenNasini')
+    .addItem('Correr el robot de Nasini ahora (GitHub)', 'correrRobotGitHubAhora')
     .addItem('Actualizar pagos de bonos (renta y amortización)', 'pagosBonosAhora')
     .addSeparator()
     .addItem('Generar informe premarket', 'premarketAhora')
@@ -38,6 +39,7 @@ function onOpen() {
     .addItem('Analizar balances de empresas en cartera', 'balancesIAAhora')
     .addSeparator()
     .addItem('Configurar Invertir Online', 'configurarIOL')
+    .addItem('Conectar el robot de GitHub', 'configurarRobotGitHub')
     .addItem('Instalar automatizaciones', 'instalar')
     .addToUi();
 }
@@ -90,7 +92,7 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
-  sincronizarDisparadores_(); try { hojaBalances_(SpreadsheetApp.getActive()); } catch (e) { /* sin acceso */ } try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } cargarNasiniPendiente_(); actualizarPrecios_(false);
+  sincronizarDisparadores_(); try { hojaBalances_(SpreadsheetApp.getActive()); } catch (e) { /* sin acceso */ } try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } robotGitHub_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }

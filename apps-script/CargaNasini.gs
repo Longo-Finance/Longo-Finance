@@ -1,9 +1,10 @@
 /**
  * Carga diaria de Nasini en la planilla, sin pasos a mano.
  *
- * Todos los días hábiles a las 18:00 la Mac (nasini-auto/nasini.py) entra a Nasini en modo lectura, baja la posición y los
+ * Todos los días hábiles a las 18:00 el robot (nasini-auto/nasini.py) entra a Nasini en modo lectura, baja la posición y los
  * movimientos de cada cuenta y deja un archivo en Google Drive: carpeta "Nasini automático", archivo nasini_AAAAMMDD.json
- * (la Mac borra los de más de 7 días). El disparador de precios (cada 15 minutos) llama a cargarNasiniPendiente_(): si hay un
+ * (se borran los de más de 7 días). El robot corre en un servidor de GitHub, disparado por la planilla (RobotGitHub.gs);
+ * la Mac queda de respaldo a las 18:45, solo si el archivo del día no llegó. El disparador de precios (cada 15 minutos) llama a cargarNasiniPendiente_(): si hay un
  * archivo nuevo, lo aplica una sola vez.
  *
  * Qué hace con el archivo (solo en las cuentas cuyo control dio bien: lo leído suma el "Total general" de Nasini):
@@ -374,9 +375,9 @@ function avisarSiFalta_(ss, ultimaFecha, todos) {
   const ahora = new Date(), min = +Utilities.formatDate(ahora, TZ, 'H') * 60 + +Utilities.formatDate(ahora, TZ, 'm'), hoy = hoyK_();
   if (!diaHabil_() || min < NASINI_AVISO_FALTA || ultimaFecha >= hoy || todos.some(x => x.fecha === hoy)) return;
   alertaNasini_(ss, 'NASFALTA-' + hoy, 'Nasini ' + fechaDmy_(hoy) + ': no llegó el archivo del día',
-    'La Mac no dejó todavía el archivo de hoy en Drive (carpeta "' + NASINI_CARPETA + '"). Las posiciones siguen al ' +
+    'Ni el robot de GitHub ni la Mac dejaron todavía el archivo de hoy en Drive (carpeta "' + NASINI_CARPETA + '"). Las posiciones siguen al ' +
     (ultimaFecha ? fechaDmy_(ultimaFecha) : 'último resumen cargado') + ' más los movimientos registrados.\n' +
-    'Revisar que la Mac esté prendida y con Google Drive abierto. Si estaba apagada, corre sola al encenderse; también se puede correr a mano nasini.py diario.', '');
+    'Se puede correr desde el menú Carteras → "Correr el robot de Nasini ahora (GitHub)" (revisar también las alertas del robot), o en la Mac con nasini.py diario.', '');
 }
 function fechaDmy_(k) { const m = String(k).match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(k); }
 
