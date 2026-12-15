@@ -65,22 +65,33 @@ valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de
 - En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.
 
 ## Informes → Oportunidades
-Informe semanal de oportunidades de mercado y rotaciones de activos en cartera. Solo propone reducir o rotar tenencias con
+Informe de oportunidades de mercado y rotaciones de activos en cartera. Solo propone reducir o rotar tenencias con
 **ganancia en dólares**, y solo en las cuentas donde esa tenencia gana en dólares; las que están en pérdida se informan pero no se tocan.
 
 - Arriba de cada informe, la app muestra en vivo las tenencias con ganancia en dólares (mismo cálculo que la vista "Todo en USD":
   activos en dólares contra su precio de compra; CEDEARs y acciones con ADR, cotización en EE.UU. de hoy contra la del día de
   compra; el resto, valor al MEP de hoy contra el costo al MEP del día de compra). Sin fecha de compra no hay dato y no se rota.
-- Lo genera la propia app, sin tareas externas: el disparador horario de balances, los domingos desde las 10 h, manda a Claude
-  (API de lotes, con búsqueda web) las tenencias por especie (peso, resultado en dólares y en pesos, cuentas con ganancia o
-  pérdida, sin nombres de clientes), el técnico y los fundamentals de TradingView de acciones y CEDEARs (medias de 50 y 200
-  ruedas, RSI, MACD, máximos y mínimos de 52 semanas, P/E, crecimiento, márgenes, flujo libre, deuda, ROE, próximo balance), los
-  datos de Rava de los bonos (TIR, duration, paridad), el riesgo país y los dólares. Claude completa con informes recientes de
-  bancos, ALyCs, consultoras y especialistas, citados con enlace y fecha. El informe aparece alrededor de una hora después.
-  También se puede lanzar desde el menú Carteras → "Generar informe de oportunidades". Requiere `ANTHROPIC_API_KEY`, que se carga desde el menú Carteras → "Configurar la clave de Claude".
-- Estructura: resumen con las ideas principales, contexto de mercado, acciones y CEDEARs con ganancia (fundamentals, técnico y
-  propuesta), bonos con ganancia (contexto argentino y propuesta), qué dicen bancos, consultoras y especialistas, oportunidades
-  para rotar (respetando un activo por sector), tenencias en pérdida, riesgos y fuentes.
+- **Versión por reglas (sin costo, la que corre siempre):** la arma la propia app, sin IA ni claves, desde el disparador horario de
+  balances: los días hábiles desde las 19 h (una vez por día; si se vuelve a generar, reemplaza el del día), o en la primera hora si
+  todavía no hay ninguno. También desde el menú Carteras → "Generar informe de oportunidades". Usa datos gratuitos:
+  - Acciones y CEDEARs con ganancia en USD: fundamentals (P/E, crecimiento de ingresos, márgenes, flujo libre, deuda, ROE, consenso
+    y precio objetivo de analistas, próximo balance) y técnico (medias de 50 y 200 ruedas, RSI, MACD, máximo de 52 semanas) de
+    TradingView, con gráfico del precio objetivo. **Rotar** si el precio perdió la media de 200 y el MACD está debajo de su señal;
+    **Tomar ganancia parcial** (un tercio) si gana 15% o más y hay sobrecompra, el precio está a menos de 5% del objetivo o más de 35%
+    sobre la media de 200; si no, **Mantener** (con variantes "vigilar" y "sesgo a aumentar").
+  - Destino de cada rotación: CEDEARs con volumen en BYMA (Rava, tipo CD) que pasan un filtro (más de USD 10.000 millones,
+    precio sobre la media de 200, RSI 40–68, impulso positivo, 10% o más hasta el objetivo, consenso comprador): primero uno del
+    mismo sector y, si no hay, uno de un sector que no esté en cartera. La sección "Ideas para rotar" lista los mejores, uno por sector.
+  - Bonos: contexto argentino (riesgo país y su variación a 30 y 90 días de argentinadatos, MEP, CCL, oficial y brecha de dolarapi),
+    curva soberana en dólares de Rava (TIR, duration, paridad, diferencial de ley). **Rotar** si otro Global o Bonar de duration
+    parecida rinde 0,75 p. p. más (misma ley) o 1,5 p. p. más (otra ley, con advertencia); **Acortar duration** si el riesgo país
+    subió más de 10% en 30 días. ON: **Tomar ganancia parcial** con paridad mayor a 105% y TIR menor a 6%.
+  - Las reglas quedan explicadas al final de cada informe.
+- **Opiniones de bancos, consultoras y especialistas:** no salen de la versión por reglas. Se pide en el chat de Claude un informe
+  completo y se carga por Drive, igual que los balances.
+- **Versión con Claude (opcional, paga):** si se carga `ANTHROPIC_API_KEY` (menú Carteras → "Configurar la clave de Claude"), además
+  los domingos desde las 10 h la app manda a Claude (API de lotes, con búsqueda web) los mismos datos y agrega un informe con citas
+  de bancos, ALyCs, consultoras y especialistas. Sin la clave, esta parte no corre y no cuesta nada.
 - Hoja **Oportunidades** (se crea sola): `Fecha | Informe (Markdown)`, un informe por fila; la app muestra el último y deja abrir los anteriores.
 
 ## Informes premarket y postmarket (estilo diario)
