@@ -39,6 +39,7 @@ function onOpen() {
     .addItem('Analizar balances de empresas en cartera', 'balancesIAAhora')
     .addItem('Generar informe de oportunidades', 'oportunidadesAhora')
     .addSeparator()
+    .addItem('Configurar la clave de Claude', 'configurarClaude')
     .addItem('Configurar Invertir Online', 'configurarIOL')
     .addItem('Conectar el robot de GitHub', 'configurarRobotGitHub')
     .addItem('Instalar automatizaciones', 'instalar')
@@ -157,6 +158,21 @@ function iolCotizaciones_(simbolos) {
   return out;
 }
 // Menú: carga o cambia el usuario y la clave de IOL y prueba la conexión.
+// Guarda la clave de la API de Claude (la usan la portada de los informes, los balances y las oportunidades), la prueba y ofrece
+// generar el informe de oportunidades. Queda en la configuración privada del script, no en la planilla.
+function configurarClaude() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('Clave de Claude', 'Pegue la clave de la API de Claude (empieza con sk-ant-). Se crea en console.anthropic.com → API keys.\n' +
+    'Se guarda en la configuración privada del script; no queda en la planilla.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const key = r.getResponseText().trim();
+  if (!/^sk-ant-/.test(key)) { ui.alert('Clave de Claude', 'Esa clave no tiene el formato esperado (empieza con sk-ant-). No se guardó nada.', ui.ButtonSet.OK); return; }
+  try { apiClaude_(key, 'https://api.anthropic.com/v1/models?limit=1'); }
+  catch (e) { ui.alert('Clave de Claude', 'Claude rechazó la clave, así que no se guardó: ' + e.message, ui.ButtonSet.OK); return; }
+  PropertiesService.getScriptProperties().setProperty('ANTHROPIC_API_KEY', key);
+  const b = ui.alert('Clave de Claude', 'Clave guardada y verificada. Desde ahora funcionan la portada con Claude, los análisis de balances y el informe de oportunidades.\n\n¿Generar ahora el informe de oportunidades?', ui.ButtonSet.YES_NO);
+  if (b === ui.Button.YES) ui.alert(oportunidadesIA_(true));
+}
 function configurarIOL() {
   const ui = SpreadsheetApp.getUi();
   const u = ui.prompt('Invertir Online', 'Usuario de Invertir Online (el mismo con el que ingresa a la web):', ui.ButtonSet.OK_CANCEL);

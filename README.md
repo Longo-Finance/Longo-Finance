@@ -77,7 +77,7 @@ Informe semanal de oportunidades de mercado y rotaciones de activos en cartera. 
   ruedas, RSI, MACD, máximos y mínimos de 52 semanas, P/E, crecimiento, márgenes, flujo libre, deuda, ROE, próximo balance), los
   datos de Rava de los bonos (TIR, duration, paridad), el riesgo país y los dólares. Claude completa con informes recientes de
   bancos, ALyCs, consultoras y especialistas, citados con enlace y fecha. El informe aparece alrededor de una hora después.
-  También se puede lanzar desde el menú Carteras → "Generar informe de oportunidades". Requiere `ANTHROPIC_API_KEY`.
+  También se puede lanzar desde el menú Carteras → "Generar informe de oportunidades". Requiere `ANTHROPIC_API_KEY`, que se carga desde el menú Carteras → "Configurar la clave de Claude".
 - Estructura: resumen con las ideas principales, contexto de mercado, acciones y CEDEARs con ganancia (fundamentals, técnico y
   propuesta), bonos con ganancia (contexto argentino y propuesta), qué dicen bancos, consultoras y especialistas, oportunidades
   para rotar (respetando un activo por sector), tenencias en pérdida, riesgos y fuentes.
