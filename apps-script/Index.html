@@ -164,6 +164,7 @@ tr.click{cursor:pointer}
 .md h4{font-size:14px;font-weight:700;margin:16px 0 6px}
 .md p{margin:0 0 10px}.md ul,.md ol{margin:0 0 12px;padding-left:22px;display:grid;gap:4px}
 .md a{color:var(--accent)}.md hr{border:0;border-top:1px solid var(--border);margin:18px 0}
+.opo-vivo{margin:6px 0 18px}.opo-vivo .note{margin-top:6px}
 .md figure.graf{margin:4px 0 6px;padding:8px 6px 4px;background:var(--surface);border:1px solid var(--border);border-radius:8px}.md figure.graf{overflow-x:auto}.md figure.graf svg{display:block;width:100%;min-width:560px;height:auto;max-width:760px;margin:0 auto}.md figure.graf+blockquote{font-size:12px}
 .md blockquote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--accent2);color:var(--muted);background:var(--surface2);border-radius:0 6px 6px 0}
 .md code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--surface2);padding:1px 4px;border-radius:4px}
@@ -814,7 +815,7 @@ function renderAlertas(){
 }
 
 // ═══════════ INFORMES ═══════════
-let INF='premarket', SEM=0, BAL=null, BALQ='', BALV={};
+let INF='premarket', SEM=0, BAL=null, BALQ='', BALV={}, OPOV=null;
 try{INF=localStorage.getItem('cv-inf')||INF}catch(e){}
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const fechaLarga=k=>{if(!k)return'—';const d=new Date(k+'T12:00:00-03:00');return wd(d.getTime()).replace(/^./,c=>c.toUpperCase())+' '+d.getUTCDate()+' de '+MESES[d.getUTCMonth()]+' de '+d.getUTCFullYear()};
@@ -828,7 +829,7 @@ const vnum=(v,d=2)=>v==null||!isFinite(v)?'—':nf(v,d);
 
 function buildInfNav(){
   const s=document.getElementById('inav');
-  s.innerHTML=[['premarket','Premarket'],['postmarket','Postmarket'],['semanal','Semanal'],['balances','Balances']].map(([k,l])=>`<button type="button" class="tab ${k===INF?'on':''}" data-i="${k}">${l}</button>`).join('');
+  s.innerHTML=[['premarket','Premarket'],['postmarket','Postmarket'],['semanal','Semanal'],['balances','Balances'],['oportunidades','Oportunidades']].map(([k,l])=>`<button type="button" class="tab ${k===INF?'on':''}" data-i="${k}">${l}</button>`).join('');
   s.onclick=e=>{const b=e.target.closest('.tab');if(!b)return;INF=b.dataset.i;try{localStorage.setItem('cv-inf',INF)}catch(x){};s.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.i===INF));renderInformes();window.scrollTo({top:0})};
 }
 function repHead(titulo,inf,sub,extra){
@@ -865,6 +866,7 @@ function renderInformes(){
   if(INF==='premarket')el.innerHTML=I.premarket?renderPre(I.premarket):sinInforme('Informe premarket');
   else if(INF==='postmarket')el.innerHTML=I.postmarket?renderPost(I.postmarket):sinInforme('Informe postmarket');
   else if(INF==='balances'){el.innerHTML=renderBal(I.balances);balEventos()}
+  else if(INF==='oportunidades'){el.innerHTML=renderOpo(I.oportunidades);opoEventos()}
   else{const s=I.semanales||[];if(SEM>=s.length)SEM=0;el.innerHTML=s.length?renderSem(s[SEM],s):sinInforme('Informe semanal');
     const sel=document.getElementById('sem-sel');if(sel)sel.onchange=()=>{SEM=+sel.value;renderInformes()}}
   drawInfCharts();
@@ -975,6 +977,36 @@ function balEventos(){
     if(!v.value){delete BALV[BAL];renderInformes();return}
     v.disabled=true;
     google.script.run.withSuccessHandler(x=>{BALV[BAL]=x;renderInformes()}).withFailureHandler(err=>{v.disabled=false;alert('No se pudo abrir ese análisis: '+err.message)}).balanceAnterior(+v.value)};
+}
+// ─── oportunidades y rotaciones ───
+// Tenencias con ganancia en dólares hoy (vista "Todo en USD"): son las únicas candidatas a rotar.
+function opoVivo(){
+  const g={};
+  Object.keys(L||{}).forEach(a=>(L[a]||[]).forEach(r=>{
+    if(r.cash||r.isE||!r.tk)return;
+    const x=g[r.tk]=g[r.tk]||{tk:r.tk,name:r.name,clase:r.clase,gan:[],per:[],sin:0,ars:0,valU:0,costU:0};
+    x.ars+=r.ars||0;
+    if(r.ru==null){x.sin++;return}
+    (r.ru>0?x.gan:x.per).push(a);
+    if(r.costU){x.costU+=r.costU;x.valU+=r.costU*(1+r.ru/100)}
+  }));
+  const v=Object.values(g).filter(x=>x.gan.length).map(x=>Object.assign(x,{ru:x.costU?(x.valU/x.costU-1)*100:null})).sort((a,b)=>(b.ru||0)-(a.ru||0));
+  const sinDato=Object.values(g).filter(x=>x.sin).length;
+  return `<section class="opo-vivo"><div class="rsub">Tenencias con ganancia en dólares hoy · candidatas a rotar</div>${v.length?tbl([['Especie','l'],['Clase','l'],['Resultado en USD'],['Valor'],['Cuentas con ganancia','l'],['Cuentas en pérdida','l']],
+    v.map(x=>`<tr><td class="l"><span class="tk">${esc(x.tk)}</span> <span class="hint">${esc(x.name||'')}</span></td><td class="l">${esc(x.clase||'')}</td><td class="mono ${vcls(x.ru)}">${pc(x.ru,1)}</td><td class="mono">${fA(x.ars)}</td><td class="l">${x.gan.map(a=>esc(a+' '+((ACC[a]||{}).s||''))).join(', ')}</td><td class="l">${x.per.length?x.per.map(a=>esc(a+' '+((ACC[a]||{}).s||''))).join(', ')+' <span class="hint">(no se rota)</span>':'—'}</td></tr>`)):'<p class="note">Hoy ninguna tenencia tiene ganancia en dólares.</p>'}
+    <p class="note">Mismo cálculo que la vista "Todo en USD" de cada cuenta. Solo se proponen rotaciones de estas tenencias y solo en las cuentas con ganancia.${sinDato?` ${sinDato} especie${sinDato>1?'s':''} sin fecha de compra no tiene${sinDato>1?'n':''} resultado en dólares y no entra${sinDato>1?'n':''}.`:''}</p></section>`;
+}
+function renderOpo(O){
+  O=O||{};const u=O.ultimo, v=OPOV&&OPOV.md?OPOV:u;
+  const head=`<div class="bal-top"><div class="rkick">Longo Finance · Oportunidades y rotaciones</div><div class="ractions">${(O.anteriores||[]).length?`<select class="rsel" id="opo-ver" aria-label="Fecha del informe"><option value="">Último · ${esc(fCorta(u.fecha))}</option>${O.anteriores.map(o=>`<option value="${o.fila}" ${v!==u&&v.fila===o.fila?'selected':''}>${esc(fCorta(o.fecha))}</option>`).join('')}</select>`:''}<button type="button" class="btn" onclick="window.print()">Imprimir / PDF</button></div></div>`;
+  if(!u)return `<article class="report">${head}<div class="md"><h1>Oportunidades y rotaciones de la cartera</h1></div><p class="note">Todavía no hay informes. La app lo arma con Claude todos los domingos desde las 10 h (aparece alrededor de una hora después); también puede generarse desde el menú Carteras → "Generar informe de oportunidades".</p>${opoVivo()}</article>`;
+  return `<article class="report">${head}${v===u?opoVivo():''}<div class="md" id="opo-doc">${md(v.md)}</div>
+    <p class="rnote">Informe elaborado con Claude el ${esc(fechaLarga(v.fecha).toLowerCase())} sobre datos de las carteras, TradingView, Rava e informes públicos de bancos, consultoras y especialistas. Distingue hechos y opiniones; no constituye recomendación de inversión.</p></article>`;
+}
+function opoEventos(){
+  const v=document.getElementById('opo-ver');if(!v)return;
+  v.onchange=()=>{if(!v.value){OPOV=null;renderInformes();return}
+    v.disabled=true;google.script.run.withSuccessHandler(x=>{OPOV=x;renderInformes()}).withFailureHandler(e=>{v.disabled=false;alert('No se pudo abrir ese informe: '+e.message)}).oportunidadAnterior(+v.value)};
 }
 let PENDING=[];
 function drawInfCharts(){PENDING.forEach(f=>f());PENDING=[]}

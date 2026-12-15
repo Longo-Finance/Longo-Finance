@@ -64,6 +64,25 @@ valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de
   cuentas en esa empresa con los precios del día y los próximos balances de lo que hay en cartera (60 días, TradingView).
 - En la hoja quedan nombres de cuentas y posiciones dentro del análisis: viaja solo por Drive, no por el repositorio.
 
+## Informes → Oportunidades
+Informe semanal de oportunidades de mercado y rotaciones de activos en cartera. Solo propone reducir o rotar tenencias con
+**ganancia en dólares**, y solo en las cuentas donde esa tenencia gana en dólares; las que están en pérdida se informan pero no se tocan.
+
+- Arriba de cada informe, la app muestra en vivo las tenencias con ganancia en dólares (mismo cálculo que la vista "Todo en USD":
+  activos en dólares contra su precio de compra; CEDEARs y acciones con ADR, cotización en EE.UU. de hoy contra la del día de
+  compra; el resto, valor al MEP de hoy contra el costo al MEP del día de compra). Sin fecha de compra no hay dato y no se rota.
+- Lo genera la propia app, sin tareas externas: el disparador horario de balances, los domingos desde las 10 h, manda a Claude
+  (API de lotes, con búsqueda web) las tenencias por especie (peso, resultado en dólares y en pesos, cuentas con ganancia o
+  pérdida, sin nombres de clientes), el técnico y los fundamentals de TradingView de acciones y CEDEARs (medias de 50 y 200
+  ruedas, RSI, MACD, máximos y mínimos de 52 semanas, P/E, crecimiento, márgenes, flujo libre, deuda, ROE, próximo balance), los
+  datos de Rava de los bonos (TIR, duration, paridad), el riesgo país y los dólares. Claude completa con informes recientes de
+  bancos, ALyCs, consultoras y especialistas, citados con enlace y fecha. El informe aparece alrededor de una hora después.
+  También se puede lanzar desde el menú Carteras → "Generar informe de oportunidades". Requiere `ANTHROPIC_API_KEY`.
+- Estructura: resumen con las ideas principales, contexto de mercado, acciones y CEDEARs con ganancia (fundamentals, técnico y
+  propuesta), bonos con ganancia (contexto argentino y propuesta), qué dicen bancos, consultoras y especialistas, oportunidades
+  para rotar (respetando un activo por sector), tenencias en pérdida, riesgos y fuentes.
+- Hoja **Oportunidades** (se crea sola): `Fecha | Informe (Markdown)`, un informe por fila; la app muestra el último y deja abrir los anteriores.
+
 ## Informes premarket y postmarket (estilo diario)
 Cada informe arma una portada (titular, bajada, claves del día y mapa de mercados), las noticias del día con resumen e imagen
 (Ámbito, Infobae, El Cronista, La Nación, CNBC, MarketWatch, Yahoo Finance y Google Noticias para las empresas en cartera),

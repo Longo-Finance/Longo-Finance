@@ -37,6 +37,7 @@ function onOpen() {
     .addItem('Generar informe postmarket', 'postmarketAhora')
     .addItem('Generar informe semanal', 'semanalAhora')
     .addItem('Analizar balances de empresas en cartera', 'balancesIAAhora')
+    .addItem('Generar informe de oportunidades', 'oportunidadesAhora')
     .addSeparator()
     .addItem('Configurar Invertir Online', 'configurarIOL')
     .addItem('Conectar el robot de GitHub', 'configurarRobotGitHub')
@@ -1245,8 +1246,9 @@ function armarSemanal_(ss) {
 
 function informesParaWeb_(ss) {
   const sh = ss.getSheetByName('Informes');
-  const out = { premarket: null, postmarket: null, semanales: [], balances: null };
+  const out = { premarket: null, postmarket: null, semanales: [], balances: null, oportunidades: null };
   try { out.balances = balancesParaWeb_(ss); } catch (e) { console.warn('Balances: ' + e.message); }
+  try { out.oportunidades = oportunidadesParaWeb_(ss); } catch (e) { console.warn('Oportunidades: ' + e.message); }
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
     let j = null; try { j = JSON.parse(r[3]); } catch (e) { return; }
@@ -1352,6 +1354,7 @@ const BAL_ETF = ['SPY', 'QQQ', 'DIA', 'IWM', 'EEM', 'EWZ', 'XLE', 'XLF', 'ARKK',
 function balancesIA() {   // la llama el disparador cada hora
   try { importarBalancesDrive_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Importación de balances: ' + e.message); }
   try { balancesIA_(false); } catch (e) { console.warn('Balances con Claude: ' + e.message); }
+  try { oportunidadesIA_(false); } catch (e) { console.warn('Oportunidades con Claude: ' + e.message); }
 }
 // Carga de análisis hechos fuera de la app: un archivo "balances-importar.json" en Drive con filas
 // [fecha AAAA-MM-DD, ticker, empresa, período, Markdown]. Se agregan a la hoja Balances; si ya hay uno con el mismo ticker,
@@ -1488,6 +1491,184 @@ function textoFinal_(content) {
   let i = -1;
   content.forEach((c, k) => { if (/_tool_result$/.test(c.type) || c.type === 'server_tool_use') i = k; });
   return content.slice(i + 1).filter(c => c.type === 'text').map(c => c.text).join('').trim();
+}
+
+// ================================================================ oportunidades y rotaciones
+// Hoja "Oportunidades": un informe por fila, en Markdown (README → "Informes → Oportunidades"). Lo arma la propia app una vez por
+// semana (domingo, desde OPO_HORA) con Claude por la API de lotes y búsqueda web, sin tareas externas. Solo se proponen
+// rotaciones de tenencias con ganancia en dólares; las que están en pérdida se informan pero no se tocan.
+const OPO_ENC = ['Fecha', 'Informe (Markdown)'];
+const OPO_DIA = 7, OPO_HORA = 10;   // domingo (1 = lunes … 7 = domingo), desde las 10 h
+const OPO_TV = ['close', 'change', 'RSI', 'SMA50', 'SMA200', 'MACD.macd', 'MACD.signal', 'Recommend.All', 'price_52_week_high', 'price_52_week_low',
+  'Perf.1M', 'Perf.3M', 'Perf.YTD', 'price_earnings_ttm', 'market_cap_basic', 'sector', 'total_revenue_yoy_growth_ttm', 'net_margin_ttm',
+  'free_cash_flow_margin_ttm', 'debt_to_equity', 'return_on_equity', 'earnings_release_next_date', 'description'];
+function hojaOportunidades_(ss) { return hoja_(ss, 'Oportunidades', OPO_ENC); }
+function filasOportunidades_(ss) {
+  const sh = hojaOportunidades_(ss);
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().map((r, i) => ({
+    fila: i + 2, fecha: r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd') : fechaK_(r[0]) || String(r[0] || ''),
+    md: String(r[1] || '') })).filter(x => x.md.trim()).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.fila - a.fila);
+}
+function oportunidadesParaWeb_(ss) {
+  const f = filasOportunidades_(ss);
+  return { ultimo: f[0] || null, anteriores: f.slice(1, 26).map(x => ({ fila: x.fila, fecha: x.fecha })) };
+}
+// La llama la página para abrir un informe anterior.
+function oportunidadAnterior(fila) {
+  fila = Number(fila);
+  const x = filasOportunidades_(SpreadsheetApp.getActive()).find(r => r.fila === fila);
+  if (!x) throw new Error('No se encontró ese informe.');
+  return x;
+}
+const r1_ = v => v == null || !isFinite(v) ? null : Math.round(v * 10) / 10;
+const r2_ = v => v == null || !isFinite(v) ? null : Math.round(v * 100) / 100;
+// Resultado en dólares de cada tenencia, con el mismo criterio que la vista "Todo en USD" de la página:
+// activos en dólares, precio contra precio de compra; CEDEARs y acciones con ADR, cotización en EE.UU. de hoy contra la del día
+// de compra; el resto, valor de hoy al MEP de hoy contra el costo al MEP del día de compra. Sin fecha de compra no hay dato.
+// No suma la renta cobrada de los bonos (criterio conservador). Devuelve una fila por especie, sin nombres de clientes.
+function oportunidadesCartera_(ss) {
+  const X = ss.getSheetByName('Posiciones');
+  const lines = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 19).getValues().filter(r => r[2] && Number(r[9]) && CLASES_PRECIO.includes(r[4]))
+    .map(r => ({ cuenta: String(r[0]), ticker: String(r[2]).trim(), nombre: String(r[3] || ''), clase: r[4], moneda: r[5], div: Number(r[6]) || 1,
+      cantidad: Number(r[9]), ppc: Number(r[12]) || null, precio: Number(r[13]) || null, valorArs: Number(r[16]) || 0 }));
+  const compras = comprasWeb_(ss, lines), mep = Number(cfg_(ss).getRange(CFG.mepUsado).getValue()) || null;
+  const totCta = {};
+  lines.forEach(l => { totCta[l.cuenta] = (totCta[l.cuenta] || 0) + l.valorArs; });
+  const m = {};
+  lines.forEach(l => {
+    const c = compras[l.cuenta + '|' + l.ticker.toUpperCase()] || {};
+    const u = l.precio != null ? l.precio / l.div : null, pc = l.ppc != null ? l.ppc / l.div : null;
+    let ru = null, valU = mep ? l.valorArs / mep : null, costU = null;
+    if (c.metodo === 'USD') { if (u != null && pc) ru = (u / pc - 1) * 100; }
+    else if (c.metodo === 'EEUU' || c.metodo === 'ADR') { if (c.usHoy && c.usCompra) ru = (c.usHoy / c.usCompra - 1) * 100; }
+    else if (u != null && pc && c.mepCompra && mep) { costU = pc * l.cantidad / c.mepCompra; ru = costU ? (u * l.cantidad / mep / costU - 1) * 100 : null; }
+    if (ru != null && costU == null && valU != null) costU = valU / (1 + ru / 100);
+    const x = m[l.ticker] = m[l.ticker] || { especie: l.ticker, nombre: l.nombre, clase: l.clase, moneda: l.moneda, referenciaUSD: c.us || null,
+      metodoUSD: c.metodo || null, valorArs: 0, valU: 0, costU: 0, valArsConCosto: 0, costArs: 0, cuentasConGanancia: [], cuentasConPerdida: [],
+      cuentasSinDato: [], pesos: [] };
+    x.valorArs += l.valorArs;
+    if (totCta[l.cuenta]) x.pesos.push(l.valorArs / totCta[l.cuenta] * 100);
+    if (pc && u != null) { x.valArsConCosto += u * l.cantidad; x.costArs += pc * l.cantidad; }
+    if (ru == null) x.cuentasSinDato.push(l.cuenta);
+    else { x.valU += valU || 0; x.costU += costU || 0; (ru > 0 ? x.cuentasConGanancia : x.cuentasConPerdida).push(l.cuenta + ' (' + r1_(ru) + '%)'); }
+  });
+  const total = Object.values(m).reduce((s, x) => s + x.valorArs, 0) || 1;
+  return Object.values(m).map(x => ({ especie: x.especie, nombre: x.nombre, clase: x.clase, moneda: x.moneda, referenciaUSD: x.referenciaUSD,
+    metodoUSD: x.metodoUSD, pesoEnTotalPct: r1_(x.valorArs / total * 100),
+    pesoPromedioEnCuentasPct: x.pesos.length ? r1_(x.pesos.reduce((a, b) => a + b, 0) / x.pesos.length) : null,
+    resultadoUsdPct: x.costU ? r1_((x.valU / x.costU - 1) * 100) : null, resultadoArsPct: x.costArs ? r1_((x.valArsConCosto / x.costArs - 1) * 100) : null,
+    cuentasConGanancia: x.cuentasConGanancia, cuentasConPerdida: x.cuentasConPerdida, cuentasSinDato: x.cuentasSinDato }))
+    .sort((a, b) => b.pesoEnTotalPct - a.pesoEnTotalPct);
+}
+// Técnico y fundamentals de TradingView (EE.UU. para CEDEARs y ADR, BYMA para el resto de las acciones) y datos de Rava de los bonos.
+function oportunidadesMercado_(cartera) {
+  const ny = {}, ba = {};
+  cartera.forEach(x => {
+    if (x.clase === 'CEDEARs' || x.clase === 'Acciones') {
+      const t = x.referenciaUSD || (x.clase === 'CEDEARs' ? x.especie : LOCAL_ADR[x.especie] || null);
+      if (t) ny[x.especie] = t; else ba[x.especie] = x.especie;
+    }
+  });
+  const tv = tvScan_([].concat(...Object.values(ny).map(t => ['NASDAQ:' + t, 'NYSE:' + t, 'AMEX:' + t]), Object.values(ba).map(t => 'BCBA:' + t)), OPO_TV);
+  const porSim = {};
+  Object.keys(tv).forEach(s => { porSim[s.split(':')[1] + (s.startsWith('BCBA:') ? '@BA' : '')] = Object.assign({ simbolo: s }, tv[s]); });
+  const limpio = v => { if (!v) return null; const o = {}; Object.keys(v).forEach(k => { const z = v[k]; o[k] = typeof z === 'number' ? (k === 'market_cap_basic' ? Math.round(z / 1e6) : k === 'earnings_release_next_date' ? Utilities.formatDate(new Date(z * 1000), TZ, 'yyyy-MM-dd') : r2_(z)) : z; }); return o; };
+  const acciones = {};
+  Object.keys(ny).forEach(e => { acciones[e] = limpio(porSim[ny[e]]); });
+  Object.keys(ba).forEach(e => { acciones[e] = limpio(porSim[e + '@BA']); });
+  const rb = ravaBonos_(), bonos = {};
+  cartera.filter(x => CLASES_BONO.includes(x.clase)).forEach(x => { const b = rb[x.especie] || rb[x.especie.replace(/D$/, '')]; if (b) bonos[x.especie] = { tirPct: r2_(b.tir), durationModificada: r2_(b.dm), paridadPct: r2_(b.paridad), vencimiento: b.vto }; });
+  return { acciones, bonos, notaTradingView: 'market_cap_basic en USD millones; RSI de 14 días; Recommend.All entre -1 (venta fuerte) y +1 (compra fuerte); márgenes y crecimientos en %.' };
+}
+const OPO_FORMATO = [
+  '# Oportunidades y rotaciones de la cartera', 'DD/MM/AAAA · Claude',
+  '## Resumen — dos o tres párrafos y tabla | Tenencia | Resultado en USD | Lectura | Propuesta | Hacia | Convicción | con las ideas principales (entre 3 y 8). Propuesta: Mantener, Tomar ganancia parcial, Rotar o Aumentar.',
+  '## Contexto de mercado — EE.UU. (tasas, Fed, resultados, sectores que lideran) y Argentina (riesgo país, dólar y bandas, tasas, BCRA y reservas, inflación, FMI, política), con cifras y fechas.',
+  '## Acciones y CEDEARs con ganancia en dólares — una sección ### por tenencia con ganancia en USD (o las más relevantes si son muchas). En cada una: tabla | Fundamentals | Valor | Lectura | (P/E, crecimiento de ingresos, márgenes, flujo libre, deuda, ROE, consenso y precio objetivo de analistas, próximo balance); tabla | Técnico | Valor | Lectura | (precio contra medias de 50 y 200 ruedas, RSI, MACD, máximos y mínimos de 52 semanas, soportes y resistencias, tendencia); un gráfico del precio objetivo (bloque grafico, tipo objetivo) si hay consenso; y **Propuesta (opinión):** con la acción, el tamaño sugerido (por ejemplo, tomar un tercio) y hacia qué activo rotar y por qué.',
+  '## Bonos y renta fija con ganancia en dólares — primero el contexto argentino que afecta a los bonos (riesgo país y su tendencia, curva soberana en dólares Ley NY y Ley Argentina, vencimientos y pagos próximos, reservas y compras del BCRA, programa con el FMI, acceso a mercados, inflación, tasas en pesos, CER, TAMAR y dólar linked, tipo de cambio y bandas, calendario político) con tabla | Variable | Situación | Efecto en los bonos |; después una sección ### por bono con ganancia (TIR, duration, paridad, precio contra la curva) y **Propuesta (opinión):** mantener, rotar a otro tramo o a otro bono, o tomar ganancia.',
+  '## Qué dicen bancos, consultoras y especialistas — tabla | Fuente | Fecha | Qué dice | Para qué tenencia | con informes recientes (últimas semanas) de bancos internacionales, ALyCs y consultoras argentinas y especialistas reconocidos, cada uno con su enlace.',
+  '## Oportunidades para rotar — tabla | Destino | Tipo | Por qué ahora | Riesgo principal | Desde qué tenencia con ganancia | con activos que hoy no están en cartera o están poco ponderados (CEDEARs, acciones, bonos, ONs), respetando un activo por sector.',
+  '## Tenencias en pérdida en dólares — una tabla breve | Tenencia | Resultado en USD | Lectura | (sin proponer venderlas: solo si conviene mantener o promediar).',
+  '## Riesgos y qué vigilar — lista de 4 a 6 puntos con fechas.',
+  '## Fuentes — lista con enlaces y fecha de cada fuente, y "Esto es apoyo de análisis, no asesoramiento financiero; la decisión es del asesor según el perfil de cada cliente."',
+].join('\n');
+const OPO_SISTEMA = 'Sos estratega de inversiones de una ALyC argentina y escribís, en español rioplatense formal, el informe semanal de oportunidades y ' +
+  'rotaciones de las carteras que administra el asesor. Reglas: solo podés proponer vender, reducir o rotar tenencias con resultado positivo en dólares ' +
+  '(resultadoUsdPct mayor que cero, y solo en las cuentas de cuentasConGanancia); nunca propongas vender una tenencia en pérdida en dólares ni en las ' +
+  'cuentas de cuentasConPerdida. Si el resultado en dólares no se conoce (cuentasSinDato), decilo y no propongas venta. Las acciones y los CEDEARs se ' +
+  'analizan por fundamentals y por técnico; usá los datos de TradingView que se te pasan y verificalos o completalos con la web. Los bonos se analizan por ' +
+  'el contexto argentino y todas las variables que pueden afectarlos. Buscá informes actualizados (de las últimas semanas) de bancos internacionales ' +
+  '(JPMorgan, Morgan Stanley, Goldman Sachs, BofA, Citi, Barclays, UBS), ALyCs y consultoras argentinas (PPI, Balanz, Cohen, Adcap, Facimex, Delphos, ' +
+  'IEB, Max Capital, Equilibra, LCG, EcoGo, Invecq, Analytica, Fundación Capital, Outlier, 1816) y especialistas reconocidos, y citalos con enlace y fecha; ' +
+  'nunca inventes una cita, una cifra ni una fuente, y si no encontrás algo, decilo. Separá dato de opinión. Respetá el criterio del asesor de un activo por ' +
+  'sector: una rotación cambia un activo por otro, no duplica sectores. No uses nombres de clientes; podés mencionar números de cuenta. Cifras con coma ' +
+  'decimal y punto de miles. La respuesta final es solo el documento en Markdown (sin texto antes ni después), con esta estructura, en este orden:\n' + OPO_FORMATO +
+  '\nMarkdown permitido: títulos #, ##, ###, párrafos, **negrita**, *cursiva*, enlaces [texto](https://…), listas, tablas con | y citas >. Nada de HTML ni imágenes. ' +
+  'Los gráficos van como bloque de código con la etiqueta grafico y un JSON adentro, seguido de una cita "> Fuente del gráfico: …": ' +
+  '{"tipo":"objetivo","titulo":"El objetivo promedio para Empresa es USD 84,5, 28% sobre el precio","subtitulo":"Precio objetivo de los analistas, USD","minimo":57,"promedio":84.54,"maximo":125,"precio":65.85}; ' +
+  'números en el JSON con punto decimal. Largo total: entre 15.000 y 40.000 caracteres.';
+function paramsOportunidades_(datos) {
+  return { model: IA_MODELO, max_tokens: 40000, system: OPO_SISTEMA, output_config: { effort: 'high' },
+    tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 25 }, { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 12 }],
+    messages: [{ role: 'user', content: 'Armá el informe de oportunidades y rotaciones del ' + datos.fechaDeHoy + '. Datos de las carteras y del mercado (JSON):\n' + JSON.stringify(datos) }] };
+}
+function oportunidadesDatos_(ss) {
+  const cartera = oportunidadesCartera_(ss);
+  return { fechaDeHoy: hoyK_(), mepUsado: cfg_(ss).getRange(CFG.mepUsado).getValue(), riesgoPais: riesgoPais_(), dolares: dolares_(),
+    cartera, mercado: oportunidadesMercado_(cartera),
+    notaCartera: 'cartera: una fila por especie con su peso en el total administrado y el promedio sobre cada cuenta que la tiene, el resultado acumulado en ' +
+      'dólares (resultadoUsdPct, criterio de la app, sin la renta cobrada de los bonos) y en pesos (resultadoArsPct), y las cuentas con ganancia o pérdida en dólares (con su %).' };
+}
+function oportunidadesAhora() { SpreadsheetApp.getUi().alert(oportunidadesIA_(true)); }
+// La llama el disparador horario de balances: el domingo desde OPO_HORA manda el pedido y en las horas siguientes recoge el resultado.
+function oportunidadesIA_(forzar) {
+  const P = PropertiesService.getScriptProperties(), key = P.getProperty('ANTHROPIC_API_KEY');
+  if (!key) return 'Falta la propiedad del script ANTHROPIC_API_KEY.';
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return 'Hay otra actualización en curso.';
+  try {
+    const ss = SpreadsheetApp.getActive(), lote = P.getProperty('OPO_LOTE');
+    if (lote) return recogerLoteOportunidades_(ss, key, JSON.parse(lote));
+    const hoy = hoyK_(), ahora = new Date();
+    const dia = +Utilities.formatDate(ahora, TZ, 'u'), hora = +Utilities.formatDate(ahora, TZ, 'H');
+    if (!forzar && (dia !== OPO_DIA || hora < OPO_HORA || P.getProperty('OPO_DIA') === hoy)) return 'Sin nada que hacer por ahora.';
+    const datos = oportunidadesDatos_(ss);
+    P.setProperty('OPO_DIA', hoy);
+    if (!datos.cartera.length) return 'No hay tenencias para analizar.';
+    const id = crearLoteBalances_(key, [{ custom_id: 'opo_0', params: paramsOportunidades_(datos) }]);
+    P.setProperty('OPO_LOTE', JSON.stringify({ id }));
+    CacheService.getScriptCache().put('opo_datos', JSON.stringify(datos), 21600);   // para retomar si la búsqueda pide más vueltas
+    return 'Se mandó a armar el informe de oportunidades. Aparece en la app en alrededor de una hora.';
+  } finally { lock.releaseLock(); }
+}
+function recogerLoteOportunidades_(ss, key, lote) {
+  const P = PropertiesService.getScriptProperties();
+  const b = JSON.parse(apiClaude_(key, BAL_API + '/' + lote.id));
+  if (b.processing_status !== 'ended') return 'Informe de oportunidades en curso (lote ' + lote.id + ').';
+  P.deleteProperty('OPO_LOTE');
+  let msj = 'El informe de oportunidades no se pudo armar; se reintenta el próximo domingo o desde el menú.';
+  apiClaude_(key, b.results_url).split('\n').filter(l => l.trim()).forEach(l => {
+    const r = JSON.parse(l), n = +r.custom_id.split('_')[1];
+    if (r.result.type !== 'succeeded') { msj += ' (' + r.result.type + ')'; return; }
+    const m = r.result.message;
+    if (m.stop_reason === 'pause_turn' && n < BAL_REANUDAR) {
+      const c = CacheService.getScriptCache().get('opo_datos'), datos = c ? JSON.parse(c) : oportunidadesDatos_(ss);
+      const p = paramsOportunidades_(datos);
+      p.messages = p.messages.concat([{ role: 'assistant', content: m.content }]);
+      const id = crearLoteBalances_(key, [{ custom_id: 'opo_' + (n + 1), params: p }]);
+      P.setProperty('OPO_LOTE', JSON.stringify({ id }));
+      msj = 'El informe de oportunidades pidió más búsquedas: se retoma.'; return;
+    }
+    if (m.stop_reason !== 'end_turn') { msj += ' (' + m.stop_reason + ')'; return; }
+    let md = textoFinal_(m.content);
+    if (!/^#\s/m.test(md)) { msj += ' (sin documento)'; return; }
+    md = md.slice(md.search(/^#\s/m));
+    if (md.length > 49000) md = md.slice(0, md.lastIndexOf('\n## ', 49000)) + '\n\n> Informe recortado por el tamaño máximo de la celda.';
+    hojaOportunidades_(ss).appendRow([hoyK_(), md]);
+    msj = 'Informe de oportunidades agregado.';
+  });
+  return msj;
 }
 
 // ================================================================ pagos de bonos (renta y amortización cobradas)
