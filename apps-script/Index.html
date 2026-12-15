@@ -57,6 +57,11 @@ tr.click{cursor:pointer}
 .grp{border:1px solid var(--border);border-radius:10px;background:var(--surface);margin-bottom:10px;overflow:hidden;box-shadow:var(--shadow)}
 .grp>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;font-weight:600;font-size:13px;gap:10px}
 .grp>summary::-webkit-details-marker{display:none}
+.desp>summary{list-style:none;cursor:pointer;margin-bottom:0}
+.desp>summary::-webkit-details-marker{display:none}
+.desp>summary .chev{display:inline-block;transition:transform .15s;margin-right:6px}
+.desp[open]>summary{margin-bottom:10px}
+.desp[open]>summary .chev{transform:rotate(90deg)}
 .grp>summary .chev{display:inline-block;transition:transform .15s;color:var(--muted);margin-right:6px}
 .grp[open]>summary .chev{transform:rotate(90deg)}
 .grp>summary .gt{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums}
@@ -358,7 +363,7 @@ const TZ = "America/Argentina/Buenos_Aires";
 const nf=(n,d=2)=>n==null||isNaN(n)?'—':n.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
 const short=n=>{if(n==null||!isFinite(n))return'—';const a=Math.abs(n);return a>=1e6?nf(n/1e6,1)+' M':a>=1e3?nf(n/1e3,0)+' mil':nf(n,0)};
 const fA=n=>'$ '+short(n), fU=n=>'US$ '+short(n);
-const fPct=n=>n==null||!isFinite(n)?'—':(n>=0?'+':'')+n.toFixed(2)+'%';
+const fPct=n=>n==null||!isFinite(n)?'—':(n>=0?'+':'')+nf(n,2)+'%';
 const cl=n=>n==null||!isFinite(n)||Math.abs(n)<1e-9?'':n>=0?'pos':'neg';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sum=(a,f)=>a.reduce((s,x)=>s+(f(x)||0),0);
@@ -554,7 +559,7 @@ function renderResumen(){
       scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:v=>fm(v)}}}}});
   const rows=sel.flatMap(a=>L[a]).filter(r=>!r.cash);
   const byG={};rows.forEach(r=>byG[r.g]=(byG[r.g]||0)+r.ars);const gk=GORD.filter(k=>byG[k]>0);
-  chart('r-pie',{type:'doughnut',data:{labels:gk,datasets:[{data:gk.map(k=>byG[k]/div),backgroundColor:PAL,borderColor:css('--surface'),borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',animation:false,plugins:{legend:{position:'right',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>{const t=c.dataset.data.reduce((x,y)=>x+y,0);return ` ${c.label}: ${fm(c.parsed)} (${(c.parsed/t*100).toFixed(1)}%)`}}}}}});
+  chart('r-pie',{type:'doughnut',data:{labels:gk,datasets:[{data:gk.map(k=>byG[k]/div),backgroundColor:PAL,borderColor:css('--surface'),borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',animation:false,plugins:{legend:{position:'right',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>{const t=c.dataset.data.reduce((x,y)=>x+y,0);return ` ${c.label}: ${fm(c.parsed)} (${nf(c.parsed/t*100,2)}%)`}}}}}});
   const agg={};rows.forEach(r=>{const k=r.isE?'ECHEQs':r.tk;(agg[k]=agg[k]||{k,dv:0,pl:0,cost:0});agg[k].dv+=r.vdAmt*r.fx;if(r.pl!=null){agg[k].pl+=r.pl*r.fx;agg[k].cost+=r.pc*r.qty*r.fx}});
   const mv=Object.values(agg).filter(x=>Math.abs(x.dv)>1).sort((a,b)=>Math.abs(b.dv)-Math.abs(a.dv)).slice(0,14).sort((a,b)=>a.dv-b.dv);
   chart('r-mov',hbar(mv.map(x=>x.k),mv.map(x=>x.dv/div),fm));
@@ -618,51 +623,53 @@ function aforoHTML(a){
   const h=Math.max(200,f.rows.length*22+60);
   let out=`<div class="sec-h"><h3>Aforo de caución</h3><span class="tc">Circular N°3572 · garantía computable = valor × aforo</span></div>
   <div class="kpis">
-    ${kpi('Garantía computable',fA(f.comp),'aforo promedio '+nf(f.valor?f.comp/f.valor*100:0,1)+'%')}
+    ${kpi('Garantía computable',fA(f.comp),'aforo promedio '+nf(f.valor?f.comp/f.valor*100:0,2)+'%')}
     ${kpi('Deuda a cubrir',fA(f.deuda),[f.dARS>1?fA(f.dARS)+' en pesos':'',f.dUSD>1?fU(f.dUSD)+' en dólares':''].filter(Boolean).join(' + ')||'sin deuda')}
-    ${kpi('Uso de la garantía',isFinite(f.uso)?nf(f.uso,1)+'%':'—',f.margen>=0?'margen libre '+fA(f.margen):'faltan '+fA(-f.margen),st)}
-    ${kpi('Baja que tolera',f.margen>0&&f.comp?nf(f.margen/f.comp*100,1)+'%':'0%','antes de quedar sin margen',st)}
+    ${kpi('Uso de la garantía',isFinite(f.uso)?nf(f.uso,2)+'%':'—',f.margen>=0?'margen libre '+fA(f.margen):'faltan '+fA(-f.margen),st)}
+    ${kpi('Baja que tolera',f.margen>0&&f.comp?nf(f.margen/f.comp*100,2)+'%':'0%','antes de quedar sin margen',st)}
   </div>
-  <div class="card"><div class="ct">Valor de mercado y parte que computa como garantía<span class="hint">Azul: computa · gris: recorte del aforo</span></div>
+  <details class="card desp" data-af="${a}"${localStorage.getItem('afOpen')==='1'?' open':''}><summary class="ct"><span><span class="chev">▸</span>Valor de mercado y parte que computa como garantía</span><span class="hint">Azul: computa · gris: recorte del aforo · ${f.rows.length} especie${f.rows.length>1?'s':''}</span></summary>
     <div class="chart" style="height:${h}px"><canvas id="af-${a}"></canvas></div>
-    ${cero.length?`<div class="note">Fuera del cálculo porque no figuran en la lista de la circular: ${cero.map(x=>esc(x.tk)+' ('+fA(x.ars)+')').join(', ')}.</div>`:''}</div>`;
+    ${cero.length?`<div class="note">Fuera del cálculo porque no figuran en la lista de la circular: ${cero.map(x=>esc(x.tk)+' ('+fA(x.ars)+')').join(', ')}.</div>`:''}</details>`;
   if(f.tp.length){
     out+=`<div class="kpis">
-      ${kpi('Títulos públicos',fA(f.tpv),nf(f.valor?f.tpv/f.valor*100:0,0)+'% de los activos')}
-      ${kpi('TIR promedio',nf(f.tir,1)+'%','ponderada por valor (Rava)')}
+      ${kpi('Títulos públicos',fA(f.tpv),nf(f.valor?f.tpv/f.valor*100:0,2)+'% de los activos')}
+      ${kpi('TIR promedio',nf(f.tir,2)+'%','ponderada por valor (Rava)')}
       ${kpi('Queda por devengar',fA(f.pend),'hasta el vencimiento, a TIR constante')}
       ${f.devMes>0&&f.costoMes!=null&&f.valor&&f.tpv/f.valor>=.5?kpi('Devengan por mes (pesos)',fA(f.devMes),'contra '+fA(f.costoMes)+' de caución',f.devMes>=f.costoMes?'pos':'neg'):''}
     </div>
     <div class="grid2"><div class="card"><div class="ct">Vencimientos de títulos públicos por año</div><div class="chart"><canvas id="vt-${a}"></canvas></div></div>
-    <div class="card"><div class="ct">Rendimiento mensual por bono${cau?`<span class="hint">línea: caución ${nf(cau.tna,1)}% TNA</span>`:''}</div><div class="chart"><canvas id="tem-${a}"></canvas></div></div></div>
+    <div class="card"><div class="ct">Rendimiento mensual por bono${cau?`<span class="hint">línea: caución ${nf(cau.tna,2)}% TNA</span>`:''}</div><div class="chart"><canvas id="tem-${a}"></canvas></div></div></div>
     <div class="card"><div class="ct">Títulos públicos: aforo, TIR y devengamiento</div><div class="tw"><table><thead><tr><th class="l">Especie</th><th class="l">Tipo</th><th>Valor ARS</th><th>Aforo</th><th>Computa</th><th>TIR</th><th>TEM</th><th>Vence</th><th>Días</th><th>Por devengar</th><th>$ por devengar</th></tr></thead><tbody>
-    ${f.tp.map(x=>`<tr><td class="l"><span class="tk">${esc(x.tk)}</span></td><td class="l">${x.tipo}${x.tipo==='CER'?' · real':x.tipo==='Dólar'?' · en USD':''}</td><td class="mono">${fA(x.ars)}</td><td class="mono">${nf(x.af,0)}%</td><td class="mono">${fA(x.comp)}</td><td class="mono">${x.tir!=null?nf(x.tir,1)+'%':'—'}</td><td class="mono">${x.tem!=null?nf(x.tem,2)+'%':'—'}</td><td class="mono">${x.vto?dmy(x.vto):(x.anio||'—')}</td><td class="mono">${x.dias!=null?x.dias:'—'}</td><td class="mono">${x.pend!=null?nf(x.pend,1)+'%':'—'}</td><td class="mono">${x.pendArs!=null?fA(x.pendArs):'—'}</td></tr>`).join('')}
+    ${f.tp.map(x=>`<tr><td class="l"><span class="tk">${esc(x.tk)}</span></td><td class="l">${x.tipo}${x.tipo==='CER'?' · real':x.tipo==='Dólar'?' · en USD':''}</td><td class="mono">${fA(x.ars)}</td><td class="mono">${nf(x.af,2)}%</td><td class="mono">${fA(x.comp)}</td><td class="mono">${x.tir!=null?nf(x.tir,2)+'%':'—'}</td><td class="mono">${x.tem!=null?nf(x.tem,2)+'%':'—'}</td><td class="mono">${x.vto?dmy(x.vto):(x.anio||'—')}</td><td class="mono">${x.dias!=null?x.dias:'—'}</td><td class="mono">${x.pend!=null?nf(x.pend,2)+'%':'—'}</td><td class="mono">${x.pendArs!=null?fA(x.pendArs):'—'}</td></tr>`).join('')}
     </tbody></table></div><div class="note">TIR y vencimientos de Rava. Por devengar = (1 + TIR)^(días/365) − 1 sobre el valor de hoy: los bonos con cupón suponen reinvertirlo a la TIR, los TAMAR suponen la tasa actual, los CER están en términos reales y los de dólar en USD. Los bonos que amortizan se ubican en el año de su vencimiento final.</div></div>`;
   }
   return out;
 }
 function aforoCharts(a){
   const f=aforoCuenta(a);if(!f.rows.length)return;
+  const d=document.querySelector('details[data-af="'+a+'"]');
+  if(d&&!d.dataset.on){d.dataset.on='1';d.addEventListener('toggle',()=>{localStorage.setItem('afOpen',d.open?'1':'0');const c=typeof Chart!=='undefined'&&Chart.getChart&&Chart.getChart('af-'+a);if(d.open&&c)c.resize()})}
   const rs=f.rows;
   chart('af-'+a,{type:'bar',data:{labels:rs.map(x=>x.tk),datasets:[
       {label:'Computa',data:rs.map(x=>x.comp),backgroundColor:css('--accent'),borderRadius:3,stack:'s'},
       {label:'Recorte',data:rs.map(x=>x.ars-x.comp),backgroundColor:css('--border'),borderRadius:3,stack:'s'}]},
     options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},
-      tooltip:{callbacks:{title:c=>rs[c[0].dataIndex].tk,label:c=>{const x=rs[c.dataIndex];return c.datasetIndex?` Recorte ${fA(x.ars-x.comp)}`:` Aforo ${nf(x.af,0)}% → computa ${fA(x.comp)} de ${fA(x.ars)}`}}}},
+      tooltip:{callbacks:{title:c=>rs[c[0].dataIndex].tk,label:c=>{const x=rs[c.dataIndex];return c.datasetIndex?` Recorte ${fA(x.ars-x.comp)}`:` Aforo ${nf(x.af,2)}% → computa ${fA(x.comp)} de ${fA(x.ars)}`}}}},
       scales:{x:{stacked:true,ticks:{callback:v=>fA(v)}},y:{stacked:true,grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}}});
   if(!f.tp.length)return;
   const yrs=[...new Set(f.tp.map(x=>x.anio||'s/d'))].sort();
   chart('vt-'+a,{type:'bar',data:{labels:yrs.map(String),datasets:TIPOS_B.map(t=>({label:t,data:yrs.map(y=>sum(f.tp.filter(x=>(x.anio||'s/d')===y&&x.tipo===t),x=>x.ars)),backgroundColor:TIPOC[t],borderRadius:3,stack:'v'})).filter(d=>d.data.some(v=>v>0))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{position:'bottom',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},
       tooltip:{callbacks:{label:c=>{const y=yrs[c.dataIndex];const tk=f.tp.filter(x=>(x.anio||'s/d')===y&&x.tipo===c.dataset.label).map(x=>x.tk).join(', ');return ` ${c.dataset.label}: ${fA(c.parsed.y)} (${tk})`},
-        footer:c=>{const y=yrs[c[0].dataIndex];const t=sum(f.tp.filter(x=>(x.anio||'s/d')===y),x=>x.ars);return `Total ${fA(t)} · ${nf(f.tpv?t/f.tpv*100:0,0)}% de los bonos`}}}},
+        footer:c=>{const y=yrs[c[0].dataIndex];const t=sum(f.tp.filter(x=>(x.anio||'s/d')===y),x=>x.ars);return `Total ${fA(t)} · ${nf(f.tpv?t/f.tpv*100:0,2)}% de los bonos`}}}},
       scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:v=>fA(v)}}}}});
   const tb=f.tp.filter(x=>x.tem!=null).sort((p,q)=>q.tem-p.tem), cau=D.caucion&&D.caucion.tna, ct=cau?(Math.pow(1+cau/36500,365/12)-1)*100:null;
   const ds=[{type:'bar',label:'TEM',data:tb.map(x=>x.tem),backgroundColor:tb.map(x=>TIPOC[x.tipo]),borderRadius:3}];
   if(ct!=null)ds.push({type:'line',label:'Caución',data:tb.map(()=>ct),borderColor:css('--red'),borderDash:[5,4],borderWidth:2,pointRadius:0});
   chart('tem-'+a,{data:{labels:tb.map(x=>x.tk),datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},
-      tooltip:{callbacks:{label:c=>{if(c.datasetIndex)return ` Caución ${nf(ct,2)}% mensual`;const x=tb[c.dataIndex];return ` ${x.tipo}: TEM ${nf(x.tem,2)}% · TIR ${nf(x.tir,1)}%${x.tipo==='CER'?' (real)':x.tipo==='Dólar'?' (USD)':''}`}}}},
-      scales:{y:{ticks:{callback:v=>v+'%'}},x:{grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}}});
+      tooltip:{callbacks:{label:c=>{if(c.datasetIndex)return ` Caución ${nf(ct,2)}% mensual`;const x=tb[c.dataIndex];return ` ${x.tipo}: TEM ${nf(x.tem,2)}% · TIR ${nf(x.tir,2)}%${x.tipo==='CER'?' (real)':x.tipo==='Dólar'?' (USD)':''}`}}}},
+      scales:{y:{ticks:{callback:v=>nf(v,2)+'%'}},x:{grid:{display:false},ticks:{autoSkip:false,font:{size:11}}}}}});
 }
 
 // ═══════════ CUENTA ═══════════
@@ -701,9 +708,9 @@ function renderAcct(a){
   aforoCharts(a);
   if(!mega){
     const by={};rows.forEach(r=>by[r.g]=(by[r.g]||0)+r.ars);const ks=GORD.filter(k=>by[k]>0);
-    chart('pie-'+a,{type:'doughnut',data:{labels:ks,datasets:[{data:ks.map(k=>by[k]),backgroundColor:PAL,borderColor:css('--surface'),borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',animation:false,plugins:{legend:{position:'right',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>{const t=c.dataset.data.reduce((x,y)=>x+y,0);return ` ${c.label}: ${fA(c.parsed)} (${(c.parsed/t*100).toFixed(1)}%)`}}}}}});
+    chart('pie-'+a,{type:'doughnut',data:{labels:ks,datasets:[{data:ks.map(k=>by[k]),backgroundColor:PAL,borderColor:css('--surface'),borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',animation:false,plugins:{legend:{position:'right',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>{const t=c.dataset.data.reduce((x,y)=>x+y,0);return ` ${c.label}: ${fA(c.parsed)} (${nf(c.parsed/t*100,2)}%)`}}}}}});
     const top=rows.filter(r=>r.vd!=null).sort((x,y)=>Math.abs(y.vd)-Math.abs(x.vd)).slice(0,12);
-    chart('bar-'+a,{type:'bar',data:{labels:top.map(x=>x.tk),datasets:[{data:top.map(x=>x.vd),backgroundColor:top.map(x=>x.vd>=0?UP:DN),borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fPct(c.parsed.y)}}},scales:{y:{ticks:{callback:v=>v+'%'}},x:{grid:{display:false}}}}});
+    chart('bar-'+a,{type:'bar',data:{labels:top.map(x=>x.tk),datasets:[{data:top.map(x=>x.vd),backgroundColor:top.map(x=>x.vd>=0?UP:DN),borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fPct(c.parsed.y)}}},scales:{y:{ticks:{callback:v=>nf(v,2)+'%'}},x:{grid:{display:false}}}}});
   }
   if(hasE)echeqMonths(D.cheques.filter(h=>h.cuenta===a&&h.estado!=='Acreditado'),'ech-'+a);
 }
@@ -746,7 +753,7 @@ function renderReport(a){
         return `<tr><td class="l">${r.tk?`<span class="tk">${esc(r.tk)}</span>`:esc(r.name)}</td><td class="l desc" title="${esc(r.name)}">${r.tk?desc:''}</td>${cashG?'':`<td class="fc">${fc}</td>`}
         <td class="mono ${r.qty<0?'neg':''}">${nf(r.qty,r.cash?2:0)}</td>${cashG?'':enUSD&&!r.isE?`<td class="mono" title="${esc(r.refU)}">${r.pxU==null?'S/C':nf(r.pxU,r.pxU<10?4:2)}</td>`:`<td class="mono">${pxs}${r.fuente==='Nasini'?' <span class="hint">Nasini</span>':''}</td>`}<td class="mono ${cl(r.imp)}">${nf(conv(r.imp,r))}</td>
         ${cashG?'':`<td class="mono ${cl(enUSD?r.vdU:r.vd)}">${fPct(enUSD&&!r.isE?r.vdU:r.vd)}</td>${plCells(r)}`}
-        <td class="mono">${r.cash?'':(gross?(r.ars/gross*100).toFixed(1)+'%':'')}</td></tr>`}).join('')}
+        <td class="mono">${r.cash?'':(gross?nf(r.ars/gross*100,2)+'%':'')}</td></tr>`}).join('')}
       <tr class="sub"><td class="l">${esc(label)}</td><td></td>${cashG?'':'<td></td>'}<td></td>${cashG?'':'<td></td>'}<td class="mono ${cl(gtot)}">${nf(conv(gtot,rows[0]))}</td>${cashG?'':`<td class="mono ${cl(gvd)}">${gvd?nf(enUSD?gvd:conv(gvd,rows[0])):''}</td>${plSub}`}<td class="mono">${cashG?'':(gross?(sum(rows,r=>r.ars)/gross*100).toFixed(1)+'%':'')}</td></tr>
       </tbody></table></div></details>`;
     }
@@ -766,11 +773,11 @@ function renderReport(a){
 // ═══════════ ALERTAS ═══════════
 function decisionAlerts(){
   const A=[];
-  ORDER.forEach(a=>{const f=aforoCuenta(a);if(!f.deuda||!f.rows.length)return;const u=f.uso;A.push([u>=100?'neg':u>=95?'neu':'pos',`Aforo ${a} ${ACC[a].s}: uso de la garantía ${isFinite(u)?u.toFixed(1)+'%':'—'} — ${u>=100?'faltan '+fA(-f.margen):'margen libre '+fA(f.margen)}`,`Deuda ${fA(f.deuda)} / garantía computable ${fA(f.comp)} (Circular N°3572)`])});
+  ORDER.forEach(a=>{const f=aforoCuenta(a);if(!f.deuda||!f.rows.length)return;const u=f.uso;A.push([u>=100?'neg':u>=95?'neu':'pos',`Aforo ${a} ${ACC[a].s}: uso de la garantía ${isFinite(u)?nf(u,2)+'%':'—'} — ${u>=100?'faltan '+fA(-f.margen):'margen libre '+fA(f.margen)}`,`Deuda ${fA(f.deuda)} / garantía computable ${fA(f.comp)} (Circular N°3572)`])});
   ORDER.forEach(a=>{if(MEGA.has(a))return;const d=-Math.min(0,CTA[a].dineroARS);if(d>1e6)A.push(['neu',`${a} ${ACC[a].s}: ${fA(d)} de dinero deudor fuera de la caución`,'Saldo deudor en pesos que no se renovó en la caución tomadora.'])});
   ORDER.forEach(a=>{const r=L[a].filter(x=>!x.cash),tot=sum(r,x=>x.ars);const by={};r.forEach(x=>by[x.cat]=(by[x.cat]||0)+x.ars);
-    if(!MEGA.has(a)&&a!=='11710')Object.entries(by).forEach(([k,v])=>{if(tot&&v/tot>.4)A.push(['neu',`${a} ${ACC[a].s}: ${k} = ${(v/tot*100).toFixed(0)}% de la cartera`,'Supera la referencia del 40% por moneda/clase.'])});
-    const ag={};r.forEach(x=>{const k=x.isE?'ECHEQs':x.tk;ag[k]=(ag[k]||0)+x.ars});const top=Object.entries(ag).sort((x,y)=>y[1]-x[1])[0];if(top&&tot&&top[1]/tot>.2)A.push(['neu',`${a} ${ACC[a].s}: ${top[0]} pesa ${(top[1]/tot*100).toFixed(0)}%`,'Posición individual mayor al 20% de la cartera.'])});
+    if(!MEGA.has(a)&&a!=='11710')Object.entries(by).forEach(([k,v])=>{if(tot&&v/tot>.4)A.push(['neu',`${a} ${ACC[a].s}: ${k} = ${nf(v/tot*100,2)}% de la cartera`,'Supera la referencia del 40% por moneda/clase.'])});
+    const ag={};r.forEach(x=>{const k=x.isE?'ECHEQs':x.tk;ag[k]=(ag[k]||0)+x.ars});const top=Object.entries(ag).sort((x,y)=>y[1]-x[1])[0];if(top&&tot&&top[1]/tot>.2)A.push(['neu',`${a} ${ACC[a].s}: ${top[0]} pesa ${nf(top[1]/tot*100,2)}%`,'Posición individual mayor al 20% de la cartera.'])});
   ORDER.forEach(a=>{if(S[a].usd<0)A.push(['neu',`${a}: posición neta en USD negativa (${fU(S[a].usd)})`,'La caución en dólares supera los activos en USD.'])});
   const big=ORDER.flatMap(a=>L[a]).filter(r=>r.vd!=null&&Math.abs(r.vd)>=5),seen=new Set();
   big.sort((x,y)=>y.vd-x.vd).forEach(r=>{if(seen.has(r.tk))return;seen.add(r.tk);A.push([r.vd<0?'neg':'pos',`${r.tk} ${fPct(r.vd)} en el día`,'Cuentas: '+[...new Set(big.filter(x=>x.tk===r.tk).map(x=>x.acct))].join(', ')])});
@@ -935,7 +942,7 @@ function balVivo(a){
   if(!r.length)return `<div class="bal-vivo"><div class="rsub">En las carteras hoy</div><p class="note" style="margin:0">Ninguna cuenta tiene hoy ${esc(a.ticker)}.</p></div>`;
   const tot={};(D.lines||[]).forEach(x=>{tot[x.cuenta]=(tot[x.cuenta]||0)+(x.valorArs||0)});
   return `<div class="bal-vivo"><div class="rsub">En las carteras hoy · ${esc(D.meta.tenenciasAl||'')}</div>${tbl([['Cuenta','l'],['Especie','l'],['Cantidad'],['Valor'],['Peso'],['Resultado']],
-    r.map(x=>{const pl=x.costoArs?(x.valorArs-x.costoArs)/x.costoArs*100:null;return `<tr><td class="l"><b>${esc(x.cuenta)}</b> · ${esc((ACC[x.cuenta]||{}).s||'')}</td><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${x.clase==='CEDEARs'?'CEDEAR':'acción local'}</span></td><td class="mono">${nf(x.cantidad,0)}</td><td class="mono">${fA(x.valorArs)}</td><td class="mono">${tot[x.cuenta]?nf(x.valorArs/tot[x.cuenta]*100,1)+'%':'—'}</td><td class="mono ${vcls(pl)}">${pl==null?'—':pc(pl)}</td></tr>`}))}</div>`;
+    r.map(x=>{const pl=x.costoArs?(x.valorArs-x.costoArs)/x.costoArs*100:null;return `<tr><td class="l"><b>${esc(x.cuenta)}</b> · ${esc((ACC[x.cuenta]||{}).s||'')}</td><td class="l"><span class="tk">${esc(x.ticker)}</span> <span class="hint">${x.clase==='CEDEARs'?'CEDEAR':'acción local'}</span></td><td class="mono">${nf(x.cantidad,0)}</td><td class="mono">${fA(x.valorArs)}</td><td class="mono">${tot[x.cuenta]?nf(x.valorArs/tot[x.cuenta]*100,2)+'%':'—'}</td><td class="mono ${vcls(pl)}">${pl==null?'—':pc(pl)}</td></tr>`}))}</div>`;
 }
 function renderBal(B){
   B=B||{analisis:[],proximos:[]};
@@ -1067,7 +1074,7 @@ function curvaChart(id,grupos,hoy,ant,fHoy,fAnt,ejeX,xd){
   PENDING.push(()=>chart(id,{type:'scatter',data:{datasets:ds},plugins:[ETQ],options:{responsive:true,maintainAspectRatio:false,animation:false,layout:{padding:{right:34,top:6}},
     plugins:{legend:{position:'bottom',labels:{usePointStyle:true,boxWidth:8,font:{size:11},filter:i=>i.text!=='_'}},
       tooltip:{filter:i=>!!(i.raw&&i.raw.t),callbacks:{label:c=>` ${c.raw.t}: ${nf(c.raw.y,2)}% · ${ejeX} ${nf(c.raw.x,xd)}`}}},
-    scales:{x:{type:'linear',title:{display:true,text:ejeX,font:{size:11}},grid:{display:false}},y:{ticks:{callback:v=>nf(v,1)+'%'}}}}}));
+    scales:{x:{type:'linear',title:{display:true,text:ejeX,font:{size:11}},grid:{display:false}},y:{ticks:{callback:v=>nf(v,2)+'%'}}}}}));
 }
 function curvasBloque(p){
   const c=p.curvas||{},a=p.curvasAnt||null;
@@ -1106,7 +1113,7 @@ function fueraRuedaBloque(id,fr,modo){
   PENDING.push(()=>chart(id,{type:'line',data:{labels:pts.map(p=>(dias?DN[+p.d]+' ':'')+p.h),datasets:ds},plugins:[BANDAS],
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
       plugins:{bandas:{pts},legend:{position:'bottom',labels:{usePointStyle:true,boxWidth:8,font:{size:11}}},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${pc(c.raw)}`}}},
-      scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:10}},y:{ticks:{callback:v=>nf(v,1)+'%'}}}}}));
+      scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:10}},y:{ticks:{callback:v=>nf(v,2)+'%'}}}}}));
   const a=fr.adrs||[],hay=k=>a.some(x=>x[k]!=null),cols=[['post','After-hours'],['overnight','Overnight'],['pre','Premarket']].filter(c=>hay(c[0])||(modo==='post'?c[0]==='post':true));
   const fu=(fr.futUlt||[]).filter(f=>f.var!=null);
   const ref=fr.ciclo?fCorta(fr.ciclo):'';
