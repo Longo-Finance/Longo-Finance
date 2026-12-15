@@ -87,8 +87,13 @@ Informe de oportunidades de mercado y rotaciones de activos en cartera. Solo pro
     parecida rinde 0,75 p. p. más (misma ley) o 1,5 p. p. más (otra ley, con advertencia); **Acortar duration** si el riesgo país
     subió más de 10% en 30 días. ON: **Tomar ganancia parcial** con paridad mayor a 105% y TIR menor a 6%.
   - Las reglas quedan explicadas al final de cada informe.
-- **Opiniones de bancos, consultoras y especialistas:** no salen de la versión por reglas. Se pide en el chat de Claude un informe
-  completo y se carga por Drive, igual que los balances.
+- **Informe completo (bancos, consultoras, guías y balances oficiales):** lo escribe una tarea programada de Claude en la nube
+  (los domingos; también se puede pedir en el chat) y lo deja en Drive como `oportunidades-importar.json`, con filas
+  `[fecha AAAA-MM-DD, Markdown]`. El disparador horario lo importa a la hoja (si ya hay un informe completo de esa fecha, lo
+  reemplaza; los informes por reglas no se tocan) y manda el archivo a la papelera. Cuando el último informe es el de reglas,
+  la página muestra un botón "Ver informe completo"; en el selector cada informe dice si es "completo" o "por reglas".
+- **Análisis de balances sin la clave:** una tarea programada de Claude en la nube, de lunes a viernes a la noche, escribe los
+  análisis de las empresas en cartera que presentaron balance y los deja en Drive como `balances-importar.json`.
 - **Versión con Claude (opcional, paga):** si se carga `ANTHROPIC_API_KEY` (menú Carteras → "Configurar la clave de Claude"), además
   los domingos desde las 10 h la app manda a Claude (API de lotes, con búsqueda web) los mismos datos y agrega un informe con citas
   de bancos, ALyCs, consultoras y especialistas. Sin la clave, esta parte no corre y no cuesta nada.

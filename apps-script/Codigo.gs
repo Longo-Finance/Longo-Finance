@@ -1370,6 +1370,7 @@ const BAL_ETF = ['SPY', 'QQQ', 'DIA', 'IWM', 'EEM', 'EWZ', 'XLE', 'XLF', 'ARKK',
 function balancesIA() {   // la llama el disparador cada hora
   try { importarBalancesDrive_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Importación de balances: ' + e.message); }
   try { balancesIA_(false); } catch (e) { console.warn('Balances con Claude: ' + e.message); }
+  try { importarOportunidadesDrive_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Importación de oportunidades: ' + e.message); }
   try { oportunidadesAuto_(false); } catch (e) { console.warn('Oportunidades: ' + e.message); }
   try { oportunidadesIA_(false); } catch (e) { console.warn('Oportunidades con Claude: ' + e.message); }
 }
@@ -1528,8 +1529,30 @@ function filasOportunidades_(ss) {
     md: String(r[1] || '') })).filter(x => x.md.trim()).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.fila - a.fila);
 }
 function oportunidadesParaWeb_(ss) {
-  const f = filasOportunidades_(ss);
-  return { ultimo: f[0] || null, anteriores: f.slice(1, 26).map(x => ({ fila: x.fila, fecha: x.fecha })) };
+  const f = filasOportunidades_(ss).map(x => Object.assign(x, { tipo: x.md.indexOf(OPO_MARCA) >= 0 ? 'reglas' : 'completo' }));
+  const c = f.find(x => x.tipo === 'completo');
+  return { ultimo: f[0] || null, anteriores: f.slice(1, 26).map(x => ({ fila: x.fila, fecha: x.fecha, tipo: x.tipo })),
+    completo: c && f[0] && c !== f[0] ? { fila: c.fila, fecha: c.fecha } : null };
+}
+// Carga de informes completos hechos fuera de la app (tarea programada de Claude o pedido en el chat): un archivo
+// "oportunidades-importar.json" en Drive con filas [fecha AAAA-MM-DD, Markdown]. Si ya hay un informe completo de esa fecha,
+// se reemplaza; los informes por reglas no se tocan. El archivo va a la papelera.
+function importarOportunidadesDrive_(ss) {
+  const it = DriveApp.getFilesByName('oportunidades-importar.json');
+  let n = 0;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    let filas = [];
+    try { filas = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { console.warn('oportunidades-importar.json inválido: ' + e.message); }
+    const sh = hojaOportunidades_(ss), ya = {};
+    filasOportunidades_(ss).filter(x => x.md.indexOf(OPO_MARCA) < 0).forEach(x => { ya[x.fecha] = x.fila; });
+    (Array.isArray(filas) ? filas : []).filter(r => Array.isArray(r) && r.length >= 2 && /^\d{4}-\d\d-\d\d$/.test(r[0]) && /^#\s/m.test(String(r[1])) && String(r[1]).length < 50000)
+      .forEach(r => { if (ya[r[0]]) sh.getRange(ya[r[0]], 2).setValue(String(r[1])); else sh.appendRow([r[0], String(r[1])]); n++; });
+    f.setTrashed(true);
+  }
+  if (n) console.log('Informes de oportunidades importados de Drive: ' + n);
+  return n;
 }
 // La llama la página para abrir un informe anterior.
 function oportunidadAnterior(fila) {

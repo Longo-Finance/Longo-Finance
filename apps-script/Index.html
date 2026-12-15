@@ -164,7 +164,7 @@ tr.click{cursor:pointer}
 .md h4{font-size:14px;font-weight:700;margin:16px 0 6px}
 .md p{margin:0 0 10px}.md ul,.md ol{margin:0 0 12px;padding-left:22px;display:grid;gap:4px}
 .md a{color:var(--accent)}.md hr{border:0;border-top:1px solid var(--border);margin:18px 0}
-.opo-vivo{margin:6px 0 18px}.opo-vivo .note{margin-top:6px}
+.opo-vivo{margin:6px 0 18px}.opo-full{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.opo-vivo .note{margin-top:6px}
 .md figure.graf{margin:4px 0 6px;padding:8px 6px 4px;background:var(--surface);border:1px solid var(--border);border-radius:8px}.md figure.graf{overflow-x:auto}.md figure.graf svg{display:block;width:100%;min-width:560px;height:auto;max-width:760px;margin:0 auto}.md figure.graf+blockquote{font-size:12px}
 .md blockquote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--accent2);color:var(--muted);background:var(--surface2);border-radius:0 6px 6px 0}
 .md code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--surface2);padding:1px 4px;border-radius:4px}
@@ -998,12 +998,16 @@ function opoVivo(){
 }
 function renderOpo(O){
   O=O||{};const u=O.ultimo, v=OPOV&&OPOV.md?OPOV:u;
-  const head=`<div class="bal-top"><div class="rkick">Longo Finance · Oportunidades y rotaciones</div><div class="ractions">${(O.anteriores||[]).length?`<select class="rsel" id="opo-ver" aria-label="Fecha del informe"><option value="">Último · ${esc(fCorta(u.fecha))}</option>${O.anteriores.map(o=>`<option value="${o.fila}" ${v!==u&&v.fila===o.fila?'selected':''}>${esc(fCorta(o.fecha))}</option>`).join('')}</select>`:''}<button type="button" class="btn" onclick="window.print()">Imprimir / PDF</button></div></div>`;
+  const head=`<div class="bal-top"><div class="rkick">Longo Finance · Oportunidades y rotaciones</div><div class="ractions">${(O.anteriores||[]).length?`<select class="rsel" id="opo-ver" aria-label="Fecha del informe"><option value="">Último · ${esc(fCorta(u.fecha))}${opoTipo(u)}</option>${O.anteriores.map(o=>`<option value="${o.fila}" ${v!==u&&v.fila===o.fila?'selected':''}>${esc(fCorta(o.fecha))}${opoTipo(o)}</option>`).join('')}</select>`:''}<button type="button" class="btn" onclick="window.print()">Imprimir / PDF</button></div></div>`;
   if(!u)return `<article class="report">${head}<div class="md"><h1>Oportunidades y rotaciones de la cartera</h1></div><p class="note">Todavía no hay informes. La app lo arma sola, por reglas y sin costo, los días hábiles desde las 19 h (el primero aparece dentro de la próxima hora); también puede generarse desde el menú Carteras → "Generar informe de oportunidades".</p>${opoVivo()}</article>`;
-  return `<article class="report">${head}${v===u?opoVivo():''}<div class="md" id="opo-doc">${md(v.md)}</div>
+  const full=v===u&&O.completo?`<p class="note opo-full">Hay un informe completo, con bancos, consultoras y balances oficiales, del ${esc(fCorta(O.completo.fecha))}. <button type="button" class="btn" id="opo-full" data-f="${O.completo.fila}">Ver informe completo</button></p>`:'';
+  return `<article class="report">${head}${full}${v===u?opoVivo():''}<div class="md" id="opo-doc">${md(v.md)}</div>
     <p class="rnote">${/Armado automático con reglas/.test(v.md)?`Informe armado automáticamente por reglas el ${esc(fechaLarga(v.fecha).toLowerCase())} con datos de las carteras, TradingView, Rava, dolarapi y argentinadatos. Las propuestas salen de reglas fijas, explicadas al final; no constituye recomendación de inversión.`:`Informe elaborado con Claude el ${esc(fechaLarga(v.fecha).toLowerCase())} sobre datos de las carteras, TradingView, Rava e informes públicos de bancos, consultoras y especialistas. Distingue hechos y opiniones; no constituye recomendación de inversión.`}</p></article>`;
 }
+function opoTipo(o){return o&&o.tipo==='completo'?' · completo':o&&o.tipo==='reglas'?' · por reglas':''}
 function opoEventos(){
+  const b=document.getElementById('opo-full');
+  if(b)b.onclick=()=>{b.disabled=true;google.script.run.withSuccessHandler(x=>{OPOV=x;renderInformes()}).withFailureHandler(e=>{b.disabled=false;alert('No se pudo abrir ese informe: '+e.message)}).oportunidadAnterior(+b.dataset.f)};
   const v=document.getElementById('opo-ver');if(!v)return;
   v.onchange=()=>{if(!v.value){OPOV=null;renderInformes();return}
     v.disabled=true;google.script.run.withSuccessHandler(x=>{OPOV=x;renderInformes()}).withFailureHandler(e=>{v.disabled=false;alert('No se pudo abrir ese informe: '+e.message)}).oportunidadAnterior(+v.value)};
