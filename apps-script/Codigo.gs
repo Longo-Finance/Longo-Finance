@@ -1729,7 +1729,7 @@ const nf_ = (v, d) => {
   return (v < 0 ? '−' : '') + s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (s[1] ? ',' + s[1] : '');
 };
 const pct_ = (v, d) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + nf_(v, d) + '%';
-const fechaDmy_ = k => /^\d{4}-\d\d-\d\d$/.test(k || '') ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : k || '—';
+const fechaDmyInf_ = k => /^\d{4}-\d\d-\d\d$/.test(k || '') ? k.slice(8, 10) + '/' + k.slice(5, 7) + '/' + k.slice(0, 4) : k || '—';
 const num_ = v => typeof v === 'number' && isFinite(v) ? v : null;
 const celda_ = s => String(s == null ? '' : s).replace(/\|/g, '/').replace(/\n/g, ' ');
 const tablaMd_ = (enc, filas) => ['| ' + enc.join(' | ') + ' |', '|' + enc.map(() => '---').join('|') + '|']
@@ -1911,7 +1911,7 @@ function oportunidadesReglasMd_(ss) {
     let hacia = '—', p = 'Mantener', por = 'sin regla automática para este tipo de bono; la comparación fina conviene hacerla en el chat';
     const S = ['### ' + x.especie + (x.nombre ? ' — ' + x.nombre : '')];
     if (b) {
-      S.push(tablaMd_(['Dato', 'Valor'], [['TIR', pct_(b.tir, 2)], ['Duration modificada', nf_(b.dm, 2)], ['Paridad', nf_(b.paridad) + '%'], ['Ley', b.ley], ['Vencimiento', fechaDmy_(b.vto)]]), '');
+      S.push(tablaMd_(['Dato', 'Valor'], [['TIR', pct_(b.tir, 2)], ['Duration modificada', nf_(b.dm, 2)], ['Paridad', nf_(b.paridad) + '%'], ['Ley', b.ley], ['Vencimiento', fechaDmyInf_(b.vto)]]), '');
       if (SOBERANO_USD.test(b.especie)) {
         const parecido = o => o.especie !== b.especie && Math.abs(o.dm - b.dm) <= 1;
         const alt = sob.filter(o => parecido(o) && o.ley === b.ley && o.tir >= b.tir + 0.75).sort((a, c) => c.tir - a.tir)[0] ||
@@ -1950,7 +1950,7 @@ function oportunidadesReglasMd_(ss) {
   if (ctx.length) L.push(tablaMd_(['Variable', 'Hoy', 'Variación', 'Lectura'], ctx), '');
   if (sob.length) {
     L.push('**Curva soberana en dólares** (Rava, especies D):', '');
-    L.push(tablaMd_(['Bono', 'Ley', 'TIR', 'Duration', 'Paridad', 'Vencimiento'], sob.map(b => [b.especie, b.ley, pct_(b.tir, 2), nf_(b.dm, 2), nf_(b.paridad) + '%', fechaDmy_(b.vto)])), '');
+    L.push(tablaMd_(['Bono', 'Ley', 'TIR', 'Duration', 'Paridad', 'Vencimiento'], sob.map(b => [b.especie, b.ley, pct_(b.tir, 2), nf_(b.dm, 2), nf_(b.paridad) + '%', fechaDmyInf_(b.vto)])), '');
     const pares = sob.filter(b => /^GD/.test(b.especie)).map(g => { const a = porEspecie['AL' + g.especie.slice(2)]; return a ? g.especie.slice(2, 4) + ': ' + nf_((a.tir - g.tir) * 100, 0) + ' pb' : null; }).filter(Boolean);
     if (pares.length) L.push('Diferencial Ley Argentina contra Ley Nueva York (Bonar − Global, misma fecha): ' + pares.join(' · ') + '.', '');
   }
