@@ -391,6 +391,7 @@ function build(){
     cash('ARS','Dinero',c.dineroARS+c.movARS+c.chqAcred); cash('ARS','Cauciones',-c.caucARS);
     cash('USD','Dinero',c.dineroUSD+c.movUSD); cash('USD','Cauciones',-c.caucUSD);
     D.lines.filter(x=>x.cuenta===a).forEach(x=>{
+      if(x.clase==='Futuros'){out.push(filaFuturo(a,x));return}
       const sec=x.moneda==='USD'?'USD':'ARS', fx=sec==='ARS'?1:TC, div=x.div||1;
       const u=x.precio!=null?x.precio/div:null, pc=x.ppc!=null?x.ppc/div:null;
       const prev=u!=null&&x.varPct!=null?u/(1+x.varPct):null;
@@ -411,8 +412,8 @@ function build(){
     L[a]=out;
     const rows=out, nc=rows.filter(r=>!r.cash);
     const pesos=sum(rows.filter(r=>r.sec==='ARS'),r=>r.imp), usd=sum(rows.filter(r=>r.sec==='USD'),r=>r.imp);
-    const vdArs=sum(rows,r=>r.vdAmt*r.fx), gross=sum(nc,r=>r.ars);
-    const wpl=rows.filter(r=>r.pl!=null);
+    const vdArs=sum(rows.filter(r=>!r.fut),r=>r.vdAmt*r.fx), gross=sum(nc,r=>r.ars);
+    const wpl=rows.filter(r=>r.pl!=null&&!r.fut);
     S[a]={pesos,usd,genARS:pesos+usd*TC,genUSD:pesos/TC+usd,vdArs,prevArs:gross-vdArs,gross,
       plArsTot:sum(wpl,r=>r.pl*r.fx),costArsTot:sum(wpl,r=>r.pc*r.qty*r.fx),
       plARS:sum(wpl.filter(r=>r.sec==='ARS'),r=>r.pl),plUSD:sum(wpl.filter(r=>r.sec!=='ARS'),r=>r.pl),
@@ -423,6 +424,22 @@ function build(){
 }
 // Renta y amortización cobradas desde la compra (hoja "Pagos de bonos"): se suman al P&L de bonos y ONs, porque el precio
 // de BYMA baja cuando el bono paga. Desde: fecha de compra o, si no está cargada, la del resumen de Nasini.
+// Futuro de dólar: sin valor de capital (el resultado se liquida por diferencias diarias). Precio del contrato de TradingView,
+// precio de entrada y estrategia de la hoja "Futuros"; tasa implícita = (futuro / mayorista − 1) anualizada a 365 días.
+function filaFuturo(a,x){
+  const f=(D.futuros||{})[a+'|'+String(x.ticker).trim().toUpperCase()]||{}, m=f.mult||1000, q=x.cantidad;
+  const u=f.precio!=null?f.precio:null, pc=f.entrada!=null?f.entrada:null, prev=u!=null&&f.var!=null?u/(1+f.var/100):null;
+  const dias=d=>f.vto?Math.max(1,Math.round((new Date(f.vto+'T12:00:00-03:00')-(d?new Date(d+'T12:00:00-03:00'):new Date()))/864e5)):null;
+  const tna=(F,S,d)=>F&&S&&d?(F/S-1)*365/d*100:null;
+  const tHoy=tna(u,f.spot,dias()), tEnt=tna(pc,f.spotEntrada,f.fecha?dias(f.fecha):null);
+  const pl=u!=null&&pc!=null?(u-pc)*q*m:null;
+  const partes=[f.estrategia||'',pc!=null?(q<0?'vendido':'comprado')+' a $ '+nf(pc,2):'falta el precio de entrada en la hoja Futuros',
+    tEnt!=null?'tasa implícita al entrar '+nf(tEnt,1)+'% TNA':'',tHoy!=null?'hoy '+nf(tHoy,1)+'% TNA':'',f.vto?'vence '+dmy(new Date(f.vto+'T12:00:00-03:00').getTime()):''].filter(Boolean);
+  return {acct:a,sec:'ARS',g:'Futuros',tk:x.ticker,name:x.instrumento+' · '+partes.join(' · '),clase:'Futuros',fut:true,mult:m,
+    qty:q,px:u,u,pc,fx:1,imp:0,ars:0,vd:f.var!=null?f.var:null,vdAmt:prev!=null?(u-prev)*q*m:0,fuente:u!=null?'TradingView':x.fuente,
+    pl,plp:pl!=null&&pc?pl/(pc*Math.abs(q)*m)*100:null,bond:false,mov:false,
+    cobTip:`Contrato de US$ ${nf(m,0)}; ${nf(Math.abs(q),0)} contratos = US$ ${nf(Math.abs(q)*m,0)}. Sin valor de capital: el resultado se liquida en pesos por diferencias diarias.${f.nota?' '+f.nota:''}`};
+}
 function cobrados(r,a){
   Object.assign(r,{cob:0,cobTot:0,cobTip:''});
   const P=D.pagos;if(!P||!r.bond||r.u==null)return;
@@ -737,7 +754,7 @@ function renderReport(a){
       if(so) rows=[...rows].sort((x,y)=>{const k=so.k;let vx=k==='w'?x.ars:x[k],vy=k==='w'?y.ars:y[k];if(vx==null)return 1;if(vy==null)return -1;return (vx<vy?-1:vx>vy?1:0)*so.d});
       else if(!['Dinero','Cauciones'].includes(g)) rows=[...rows].sort((x,y)=>g==='ECHEQs'?(x.acred||x.vto||0)-(y.acred||y.vto||0):y.ars-x.ars);
       const gru=rows.filter(r=>r.plu!=null), gplu=sum(gru,r=>r.plu), gcu=sum(gru,r=>r.costU);
-      const gtot=sum(rows,r=>r.imp), gpl=sum(rows.filter(r=>r.pl!=null),r=>r.pl), gcost=sum(rows.filter(r=>r.pl!=null),r=>r.pc*r.qty), gvd=enUSD?sum(rows,r=>r.vdAmtU):sum(rows,r=>r.vdAmt);
+      const gtot=sum(rows,r=>r.imp), gpl=sum(rows.filter(r=>r.pl!=null),r=>r.pl), gcost=sum(rows.filter(r=>r.pl!=null),r=>r.fut?r.pc*Math.abs(r.qty)*r.mult:r.pc*r.qty), gvd=enUSD?sum(rows,r=>r.vdAmtU):sum(rows,r=>r.vdAmt);
       const cashG=['Dinero','Cauciones'].includes(g);
       const label=g==='Títulos Públicos'||g==='Obligaciones Negociables'?g+' en '+sec:g==='ECHEQs'?'ECHEQs en ARS':g;
       const plCells=r=>enUSD
@@ -750,7 +767,7 @@ function renderReport(a){
       <div class="tw"><table data-key="${esc(key)}"><thead><tr>${COLS.filter(c=>!(cashG&&['fc','vd','pc','pl','plp','px'].includes(c[0]))).map(col).map(c=>`<th class="${c[2]||''}" data-k="${c[0]}">${c[1]}${so&&so.k===c[0]?(so.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>
       ${rows.map(r=>{const pxs=r.isE?nf(r.u,4):r.px==null?'S/C':nf(r.px,r.px<10?4:2);
         const desc=r.isE?esc(r.name)+' · acred. '+(r.acred?dmy(r.acred):'a confirmar'):esc(r.name)+(r.mov?' <span class="hint">· con movimientos</span>':'');
-        const fc=r.isE?'':`<input type="date" class="fc-in${r.fcAuto?' auto':''}" data-tk="${esc(r.tk)}" value="${esc(r.fc||'')}" max="${dKey(Date.now())}" title="${esc(r.fcNota?r.fcNota+'. ':'')}Fecha de compra (se guarda en la hoja Fechas de compra)">`;
+        const fc=r.isE||r.fut?'':`<input type="date" class="fc-in${r.fcAuto?' auto':''}" data-tk="${esc(r.tk)}" value="${esc(r.fc||'')}" max="${dKey(Date.now())}" title="${esc(r.fcNota?r.fcNota+'. ':'')}Fecha de compra (se guarda en la hoja Fechas de compra)">`;
         return `<tr><td class="l">${r.tk?`<span class="tk">${esc(r.tk)}</span>`:esc(r.name)}</td><td class="l desc" title="${esc(r.name)}">${r.tk?desc:''}</td>${cashG?'':`<td class="fc">${fc}</td>`}
         <td class="mono ${r.qty<0?'neg':''}">${nf(r.qty,r.cash?2:0)}</td>${cashG?'':enUSD&&!r.isE?`<td class="mono" title="${esc(r.refU)}">${r.pxU==null?'S/C':nf(r.pxU,r.pxU<10?4:2)}</td>`:`<td class="mono">${pxs}${r.fuente==='Nasini'?' <span class="hint">Nasini</span>':''}</td>`}<td class="mono ${cl(r.imp)}">${nf(conv(r.imp,r))}</td>
         ${cashG?'':`<td class="mono ${cl(enUSD?r.vdU:r.vd)}">${fPct(enUSD&&!r.isE?r.vdU:r.vd)}</td>${plCells(r)}`}

@@ -1982,6 +1982,45 @@ function oportunidadesReglasMd_(ss) {
   return md;
 }
 
+// ================================================================ futuros (dólar ROFEX)
+// Nasini informa los contratos abiertos (clase Futuros, por ejemplo DLR062027 = dólar junio 2027) sin precio de entrada ni
+// valuación. Un futuro no tiene valor de capital: su resultado se liquida en pesos por diferencias diarias. La página lo muestra
+// con el precio del contrato (TradingView, MATBAROFEX), el precio de entrada y la estrategia que se cargan en la hoja "Futuros",
+// el resultado acumulado y la tasa implícita (precio del futuro contra el dólar mayorista, anualizada).
+const HOJA_FUTUROS = 'Futuros';
+const ENC_FUTUROS = ['Cuenta', 'Contrato', 'Precio de entrada', 'Fecha de entrada (opcional)', 'Estrategia', 'Nota'];
+const FUT_MES = 'FGHJKMNQUVXZ';   // códigos de mes de los futuros (F = enero … Z = diciembre)
+function futurosWeb_(ss, lines) {
+  const fl = lines.filter(l => l.clase === 'Futuros');
+  if (!fl.length) return {};
+  const nn = v => typeof v === 'number' && isFinite(v) ? v : null;
+  const sh = hoja_(ss, HOJA_FUTUROS, ENC_FUTUROS), cfg = {};
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(r => {
+    if (r[0] && r[1]) cfg[String(r[0]).trim() + '|' + String(r[1]).trim().toUpperCase()] = {
+      entrada: nn(typeof r[2] === 'number' ? r[2] : numAr_(r[2]) || null), fecha: fechaK_(r[3]) || '', estrategia: String(r[4] || '').trim(), nota: String(r[5] || '').trim() };
+  });
+  const mesAnio = t => { const m = String(t).toUpperCase().match(/^DLR(\d{2})(\d{4})$/); return m ? { mes: +m[1], anio: +m[2] } : null; };
+  const tvSym = t => { const x = mesAnio(t); return x ? 'MATBAROFEX:DLR' + FUT_MES[x.mes - 1] + x.anio : null; };
+  const syms = Array.from(new Set(fl.map(l => tvSym(l.ticker)).filter(Boolean)));
+  const tv = syms.length ? tvScan_(syms, ['close', 'change']) : {};
+  let spot = null, hist = null;
+  try { spot = nn(fetchJson_('https://dolarapi.com/v1/dolares/mayorista').venta); } catch (e) { }
+  const out = {};
+  fl.forEach(l => {
+    const tk = String(l.ticker).trim().toUpperCase(), k = l.cuenta + '|' + tk, c = cfg[k] || {}, s = tvSym(tk), x = mesAnio(tk);
+    let vto = '';
+    if (x) { const d = new Date(Date.UTC(x.anio, x.mes, 0)); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1); vto = d.toISOString().slice(0, 10); }
+    let spotEntrada = null;
+    if (c.fecha) {
+      if (!hist) { try { hist = fetchJson_('https://api.argentinadatos.com/v1/cotizaciones/dolares/mayorista'); } catch (e) { hist = []; } }
+      for (let i = hist.length - 1; i >= 0; i--) if (hist[i].fecha <= c.fecha) { spotEntrada = nn(hist[i].venta); break; }
+    }
+    out[k] = { precio: s && tv[s] ? nn(tv[s].close) : null, var: s && tv[s] ? nn(tv[s].change) : null, simbolo: s, mult: 1000, vto, spot,
+      entrada: c.entrada || null, fecha: c.fecha || '', spotEntrada, estrategia: c.estrategia || '', nota: c.nota || '' };
+  });
+  return out;
+}
+
 // ================================================================ pagos de bonos (renta y amortización cobradas)
 // Los precios de BYMA bajan cuando un bono paga renta o amortiza; sin sumar lo cobrado, el P&L de la tenencia da peor
 // de lo que fue. Hoja "Pagos de bonos": un pago por fila, cada 100 nominales, en la moneda de pago.
@@ -2350,6 +2389,7 @@ function getData() {
     lines, cuentas, cheques, alertas, movimientos, informes: informesParaWeb_(ss),
     aforos: aforos_(ss), bonos: bonosWeb_(lines), caucion: caucionWeb_(),
     compras: (() => { try { return comprasWeb_(ss, lines); } catch (e) { console.warn('Rentabilidad en USD: ' + e.message); return {}; } })(),
+    futuros: (() => { try { return futurosWeb_(ss, lines); } catch (e) { console.warn('Futuros: ' + e.message); return {}; } })(),
     pagos: (() => { try { return pagosWeb_(ss); } catch (e) { console.warn('Pagos de bonos: ' + e.message); return null; } })(),
   };
 }

@@ -128,6 +128,18 @@ Dos agregados opcionales, que se activan en Apps Script → ⚙ Configuración d
   (requiere acceso a la API de X, que es pago). Las cuentas se cambian con la propiedad `X_CUENTAS`
   (lista separada por comas, por ejemplo `BCRAoficial,LuisCaputoAR,WSJmarkets`).
 
+## Futuros de dólar (hoja "Futuros")
+
+Nasini informa los futuros (por ejemplo `DLR062027`) con cantidad pero sin precio ni precio de compra. La página los
+muestra en el grupo "Futuros" de cada cuenta con el precio de ROFEX de TradingView (`MATBAROFEX:DLR{mes}{año}`),
+el resultado `(precio − entrada) × cantidad × US$ 1.000`, la tasa implícita de hoy contra el mayorista y el vencimiento.
+Los futuros no suman al importe de la cartera ni al P&L de la cuenta: no tienen valor de capital y el resultado se
+liquida por diferencias diarias.
+
+Los datos de cada posición se cargan a mano en la hoja "Futuros" de la planilla (se crea sola), una fila por cuenta y
+contrato: `Cuenta`, `Contrato`, `Precio de entrada`, `Fecha de entrada (opcional)`, `Estrategia`, `Nota`. Con la fecha
+de entrada se calcula también la tasa implícita al entrar (contra el mayorista de ese día).
+
 ## Posiciones y movimientos de Nasini (automático)
 No depende de ninguna computadora prendida: a las 18:00 la planilla le pide a GitHub que corra el robot
 (`.github/workflows/nasini.yml`), baja el resultado a Drive y lo carga. La Mac queda de respaldo (18:45, solo si el archivo
