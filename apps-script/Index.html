@@ -84,6 +84,12 @@ tr.click{cursor:pointer}
 .alert{border-left:3px solid var(--muted);background:var(--surface2);border-radius:6px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:2px}
 .alert span{color:var(--muted);font-size:11px}
 .alert.neg{border-left-color:var(--red)}.alert.pos{border-left-color:var(--green)}.alert.neu{border-left-color:var(--yellow)}
+.sem{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.sem-c{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--surface2)}
+.sem-c i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.sem-c.neg i,.sem-h.neg::before{background:var(--red)}.sem-c.neu i,.sem-h.neu::before{background:var(--yellow)}.sem-c.pos i,.sem-h.pos::before{background:var(--green)}
+.sem-h{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:6px 0 2px;display:flex;align-items:center;gap:6px}
+.sem-h::before{content:'';width:9px;height:9px;border-radius:50%;display:inline-block}
 .client-h{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;box-shadow:var(--shadow)}
 .client-h .n{font-size:18px;font-weight:700}.client-h .i{font-size:12px;color:var(--muted)}
 .pill{padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;background:var(--surface2);color:var(--accent);border:1px solid var(--border)}
@@ -801,6 +807,7 @@ function decisionAlerts(){
   big.sort((x,y)=>y.vd-x.vd).forEach(r=>{if(seen.has(r.tk))return;seen.add(r.tk);A.push([r.vd<0?'neg':'pos',`${r.tk} ${fPct(r.vd)} en el día`,'Cuentas: '+[...new Set(big.filter(x=>x.tk===r.tk).map(x=>x.acct))].join(', ')])});
   return A;
 }
+const SEMAF=[['neg','Rojo · atender'],['neu','Amarillo · revisar'],['pos','Verde · a favor']];
 function renderAlertas(){
   const el=document.getElementById('alertas');
   const hoy=dKey(Date.now()), dias=D.meta.diasProx||30, lim=dKey(Date.now()+dias*864e5);
@@ -822,7 +829,7 @@ function renderAlertas(){
     <div>
       <div class="card"><div class="ct">Acreditaciones de cheques y avisos <span class="hint">Cheques 09:00 h · Nasini 18:00 h</span></div>
         <div class="alerts" style="max-height:none">${D.alertas.length?D.alertas.map(x=>`<div class="alert ${x.fecha&&dKey(x.fecha)===hoy?'pos':''}"><b>${esc(x.titulo)}</b><span>${x.fecha?esc(dmy(x.fecha)+' '+hhmm(x.fecha)):''}${x.cuentas?' · Cta. '+esc(x.cuentas):''}${x.monto?' · '+esc(fA(x.monto)):''}</span><pre class="adet">${esc(x.detalle)}</pre></div>`).join(''):`<div class="note">No hay alertas registradas. La primera alerta se generará el día de la próxima acreditación${nx?' ('+esc(wd(nx.acred)+' '+dmy(nx.acred).slice(0,5))+')':''}.</div>`}</div></div>
-      <div class="card"><div class="ct">Alertas para decidir <span class="hint">Calculadas con precios vigentes</span></div><div class="alerts" style="max-height:none">${dec.map(x=>`<div class="alert ${x[0]}"><b>${esc(x[1])}</b><span>${esc(x[2])}</span></div>`).join('')||'<div class="note">Sin alertas.</div>'}</div></div>
+      <div class="card"><div class="ct">Alertas para decidir <span class="hint">Calculadas con precios vigentes · rojo, amarillo y verde</span></div>${dec.length?`<div class="sem">${SEMAF.map(([c,t])=>`<span class="sem-c ${c}"><i></i>${t}: ${dec.filter(x=>x[0]===c).length}</span>`).join('')}</div>`:''}<div class="alerts" style="max-height:none">${SEMAF.map(([c,t])=>{const g=dec.filter(x=>x[0]===c);return g.length?`<div class="sem-h ${c}">${t} · ${g.length}</div>`+g.map(x=>`<div class="alert ${x[0]}"><b>${esc(x[1])}</b><span>${esc(x[2])}</span></div>`).join(''):''}).join('')||'<div class="note">Sin alertas.</div>'}</div></div>
     </div>
     <div class="card"><div class="ct">Próximas acreditaciones</div>
       ${by.size?[...by.values()].map(g=>`<div class="erow" style="display:grid;grid-template-columns:1fr auto;gap:2px 8px"><b>${esc(wd(g.ms))} ${esc(dmy(g.ms).slice(0,5))}</b><span class="mono">${esc(fA(sum(g.items,h=>h.nominal)))}</span><span style="grid-column:1/-1;color:var(--muted)">${g.items.length} ${g.items.length===1?'cheque':'cheques'} · ${esc([...new Set(g.items.map(h=>h.librador))].join(', '))} · Cta. ${esc([...new Set(g.items.map(h=>h.cuenta))].join(', '))}</span></div>`).join(''):`<div class="note">Nada en los próximos ${dias} días.</div>`}
