@@ -1586,8 +1586,9 @@ function oportunidadesCartera_(ss) {
     if (ru != null && costU == null && valU != null) costU = valU / (1 + ru / 100);
     const x = m[l.ticker] = m[l.ticker] || { especie: l.ticker, nombre: l.nombre, clase: l.clase, moneda: l.moneda, referenciaUSD: c.us || null,
       metodoUSD: c.metodo || null, valorArs: 0, valU: 0, costU: 0, valArsConCosto: 0, costArs: 0, cuentasConGanancia: [], cuentasConPerdida: [],
-      cuentasSinDato: [], pesos: [] };
+      cuentasSinDato: [], pesos: [], porCuenta: [] };
     x.valorArs += l.valorArs;
+    x.porCuenta.push({ cuenta: l.cuenta, ru, ars: l.valorArs, peso: totCta[l.cuenta] ? l.valorArs / totCta[l.cuenta] * 100 : null });
     if (totCta[l.cuenta]) x.pesos.push(l.valorArs / totCta[l.cuenta] * 100);
     if (pc && u != null) { x.valArsConCosto += u * l.cantidad; x.costArs += pc * l.cantidad; }
     if (ru == null) x.cuentasSinDato.push(l.cuenta);
@@ -1598,7 +1599,7 @@ function oportunidadesCartera_(ss) {
     metodoUSD: x.metodoUSD, pesoEnTotalPct: r1_(x.valorArs / total * 100),
     pesoPromedioEnCuentasPct: x.pesos.length ? r1_(x.pesos.reduce((a, b) => a + b, 0) / x.pesos.length) : null,
     resultadoUsdPct: x.costU ? r1_((x.valU / x.costU - 1) * 100) : null, resultadoArsPct: x.costArs ? r1_((x.valArsConCosto / x.costArs - 1) * 100) : null,
-    cuentasConGanancia: x.cuentasConGanancia, cuentasConPerdida: x.cuentasConPerdida, cuentasSinDato: x.cuentasSinDato }))
+    cuentasConGanancia: x.cuentasConGanancia, cuentasConPerdida: x.cuentasConPerdida, cuentasSinDato: x.cuentasSinDato, porCuenta: x.porCuenta }))
     .sort((a, b) => b.pesoEnTotalPct - a.pesoEnTotalPct);
 }
 // Técnico y fundamentals de TradingView (EE.UU. para CEDEARs y ADR, BYMA para el resto de las acciones) y datos de Rava de los bonos.
@@ -1716,6 +1717,7 @@ function recogerLoteOportunidades_(ss, key, lote) {
 // analistas), Rava (CEDEARs operados y curva de bonos), dolarapi y argentinadatos (riesgo país). Los días hábiles desde
 // OPO_REGLAS_HORA, o cuando no hay ningún informe, y desde el menú. Un informe por día: si se vuelve a generar, se reemplaza.
 const OPO_REGLAS_HORA = 19;
+const OPO_REGLAS_VER = '2';   // subir al cambiar el formato del informe por reglas
 const OPO_MARCA = 'Armado automático con reglas';
 const OPO_TV2 = OPO_TV.concat(['price_target_average', 'price_target_high', 'price_target_low', 'recommendation_mark', 'type']);
 const SECTOR_ES = { 'Electronic Technology': 'Tecnología electrónica', 'Technology Services': 'Servicios tecnológicos', 'Health Technology': 'Salud (farma y equipos)',
@@ -1810,12 +1812,13 @@ function oportunidadesAuto_(forzar) {
   const ss = SpreadsheetApp.getActive(), P = PropertiesService.getScriptProperties(), hoy = hoyK_(), ahora = new Date();
   const dia = +Utilities.formatDate(ahora, TZ, 'u'), hora = +Utilities.formatDate(ahora, TZ, 'H');
   const hay = filasOportunidades_(ss).length > 0;
-  if (!forzar && hay && (dia > 5 || hora < OPO_REGLAS_HORA || P.getProperty('OPO_REGLAS_DIA') === hoy)) return 'Sin nada que hacer por ahora.';
+  const formatoNuevo = P.getProperty('OPO_REGLAS_VER') !== OPO_REGLAS_VER;   // al cambiar el formato se rehace el informe de inmediato
+  if (!forzar && hay && !formatoNuevo && (dia > 5 || hora < OPO_REGLAS_HORA || P.getProperty('OPO_REGLAS_DIA') === hoy)) return 'Sin nada que hacer por ahora.';
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return 'Hay otra actualización en curso.';
   try {
     const md = oportunidadesReglasMd_(ss);
-    P.setProperty('OPO_REGLAS_DIA', hoy);
+    P.setProperty('OPO_REGLAS_DIA', hoy); P.setProperty('OPO_REGLAS_VER', OPO_REGLAS_VER);
     if (!md) return 'No hay tenencias para analizar.';
     const sh = hojaOportunidades_(ss), f = filasOportunidades_(ss).find(x => x.fecha === hoy && x.md.indexOf(OPO_MARCA) >= 0);
     if (f) sh.getRange(f.fila, 2).setValue(md); else sh.appendRow([hoy, md]);
@@ -1823,11 +1826,18 @@ function oportunidadesAuto_(forzar) {
   } finally { lock.releaseLock(); }
 }
 
+// Informe por reglas: una lista corta de ideas concretas (qué hacer, dónde, cuánto y por qué) y una tabla de las tenencias.
+// Ideas, en orden de prioridad: rotaciones y tomas de ganancia de tenencias con ganancia en dólares; bonos que conviene
+// cambiar; pesos y dólares sin invertir; tasa en pesos contra el futuro de dólar; concentración; ideas de compra; balances.
+const fM_ = v => '$ ' + nf_(v / 1e6, 1) + ' M';
+const fU_ = v => 'US$ ' + nf_(v, 0);
+const tnaDe_ = (tea, d) => (Math.pow(1 + tea / 100, d / 365) - 1) * 365 / d * 100;   // TNA equivalente a una TEA para d días
+const OPO_PESOS_MIN = 2e6, OPO_USD_MIN = 2000, OPO_CONC_MAX = 30;
 function oportunidadesReglasMd_(ss) {
   const cartera = oportunidadesCartera_(ss);
   if (!cartera.length) return '';
   const esAcc = x => x.clase === 'CEDEARs' || x.clase === 'Acciones', esBono = x => CLASES_BONO.includes(x.clase);
-  // Mercado de las tenencias
+  // Mercado de las tenencias y universo de CEDEARs
   const ny = {}, ba = {};
   cartera.filter(esAcc).forEach(x => { const t = x.referenciaUSD || (x.clase === 'CEDEARs' ? CEDEAR_US[x.especie] || x.especie.replace('.', '-') : LOCAL_ADR[x.especie] || null); if (t) ny[x.especie] = t; else ba[x.especie] = x.especie; });
   let univ = [];
@@ -1839,144 +1849,144 @@ function oportunidadesReglasMd_(ss) {
   const sectorDe = t => t && t.sector ? SECTOR_ES[t.sector] || t.sector : '—';
   const sectoresEnCartera = new Set(cartera.filter(esAcc).map(x => datoDe(x)).filter(t => t && t.sector).map(t => t.sector));
   const enCartera = new Set(cartera.map(x => x.especie).concat(Object.values(ny)));
-  // Candidatas a recibir rotaciones
   const cand = univ.filter(u => !enCartera.has(u.cedear) && !enCartera.has(u.us) && tv[u.us]).map(u => ({ u, t: tv[u.us], s: puntajeCandidata_(tv[u.us]) }))
     .filter(c => c.s != null).sort((a, b) => b.s - a.s);
   const usadas = new Set();
   const destino = sector => {
-    let c = cand.find(k => k.t.sector === sector && !usadas.has(k.u.cedear));
-    let mismo = !!c;
+    let c = cand.find(k => k.t.sector === sector && !usadas.has(k.u.cedear)), mismo = !!c;
     if (!c) c = cand.find(k => !sectoresEnCartera.has(k.t.sector) && !usadas.has(k.u.cedear));
     if (!c) return null;
     usadas.add(c.u.cedear);
-    return { tk: c.u.cedear, txt: c.u.cedear + ' (' + sectorDe(c.t) + (mismo ? ', mismo sector' : ', sector que no está en cartera') + ', ' + pct_(lecturaTv_(c.t).upside, 0) + ' hasta el objetivo)' };
+    const Lc = lecturaTv_(c.t);
+    return { tk: c.u.cedear, txt: c.u.cedear + ' (' + sectorDe(c.t) + (mismo ? ', mismo sector' : '') + '): ' + pct_(Lc.upside, 0) + ' hasta el objetivo de los analistas, consenso ' + recTexto_(Lc.rec).replace(/^[\d,]+ \((.*)\)$/, '$1') };
   };
-  // Contexto argentino
+  // Contexto
   const rp = riesgoPaisSerie_(), dol = dolares_(), dv = n => { const x = dol.find(d => d.nombre === n); return x ? x.venta : null; };
-  const mep = dv('MEP'), ccl = dv('Contado con liquidación'), ofi = dv('Oficial');
-  const curva = ravaCurva_(), sob = curva.filter(b => SOBERANO_USD.test(b.especie)).sort((a, b) => a.dm - b.dm);
-  const rpTend = rp && rp.d30 ? (rp.valor / rp.d30 - 1) * 100 : null;
-  const L = [];
-  L.push('# Oportunidades y rotaciones de la cartera', Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy') + ' · ' + OPO_MARCA + ' (sin IA)', '');
-  // Clasificación de tenencias
-  const gan = cartera.filter(x => x.resultadoUsdPct != null && x.resultadoUsdPct > 0 && x.cuentasConGanancia.length);
-  const per = cartera.filter(x => x.resultadoUsdPct != null && x.resultadoUsdPct <= 0);
-  const sinDato = cartera.filter(x => x.resultadoUsdPct == null);
-  const accG = gan.filter(esAcc), bonG = gan.filter(esBono), otrosG = gan.filter(x => !esAcc(x) && !esBono(x));
-  const resumen = [], secAcc = [], secBon = [];
-  accG.forEach(x => {
-    const t = datoDe(x) || {}, Lx = lecturaTv_(t), r = reglaAccion_(Lx, x.resultadoUsdPct);
-    const dest = /Rotar|ganancia/.test(r.p) ? destino(t.sector) : null;
-    const tec = Lx.c == null ? '—' : (Lx.sobre200 != null ? (Lx.sobre200 >= 0 ? 'sobre' : 'bajo') + ' MM200' : '') + (Lx.rsi != null ? ', RSI ' + nf_(Lx.rsi, 0) : '');
-    resumen.push([x.especie, x.clase, pct_(x.resultadoUsdPct), tec, pct_(Lx.upside, 0), '**' + r.p + '**', dest ? dest.tk : '—']);
-    const S = ['### ' + x.especie + (t.description ? ' — ' + t.description : x.nombre ? ' — ' + x.nombre : ''),
-      'Resultado en dólares: **' + pct_(x.resultadoUsdPct) + '** · peso en el total administrado: ' + nf_(x.pesoEnTotalPct) + '% · cuentas con ganancia: ' + x.cuentasConGanancia.join(', ') +
-      (x.cuentasConPerdida.length ? ' · en pérdida (no se tocan): ' + x.cuentasConPerdida.join(', ') : '') + ' · sector: ' + sectorDe(t) + '.', ''];
-    if (Lx.c != null) {
-      const g = v => num_(t[v]);
-      S.push(tablaMd_(['Fundamentals', 'Valor', 'Lectura'], [
-        ['P/E (últimos 12 meses)', nf_(g('price_earnings_ttm')), g('price_earnings_ttm') == null ? 'sin ganancias o sin dato' : g('price_earnings_ttm') > 35 ? 'exigente' : g('price_earnings_ttm') < 15 ? 'barato' : 'razonable'],
-        ['Crecimiento de ingresos (interanual)', pct_(g('total_revenue_yoy_growth_ttm')), g('total_revenue_yoy_growth_ttm') == null ? '—' : g('total_revenue_yoy_growth_ttm') > 15 ? 'alto' : g('total_revenue_yoy_growth_ttm') > 0 ? 'positivo' : 'en baja'],
-        ['Margen neto', pct_(g('net_margin_ttm')), g('net_margin_ttm') == null ? '—' : g('net_margin_ttm') > 20 ? 'muy rentable' : g('net_margin_ttm') > 0 ? 'rentable' : 'con pérdidas'],
-        ['Margen de flujo libre', pct_(g('free_cash_flow_margin_ttm')), g('free_cash_flow_margin_ttm') == null ? '—' : g('free_cash_flow_margin_ttm') > 0 ? 'genera caja' : 'consume caja'],
-        ['Deuda / patrimonio', nf_(g('debt_to_equity'), 2), g('debt_to_equity') == null ? '—' : g('debt_to_equity') > 2 ? 'apalancada' : 'moderada'],
-        ['ROE', pct_(g('return_on_equity')), g('return_on_equity') == null ? '—' : g('return_on_equity') > 15 ? 'alto' : 'bajo o medio'],
-        ['Consenso de analistas (1 = compra fuerte, 5 = venta fuerte)', recTexto_(Lx.rec), Lx.upside == null ? 'sin precio objetivo' : pct_(Lx.upside, 0) + ' hasta el objetivo promedio'],
-        ['Próximo balance', t.earnings_release_next_date ? Utilities.formatDate(new Date(t.earnings_release_next_date * 1000), TZ, 'dd/MM/yyyy') : '—', ''],
-      ]), '');
-      S.push(tablaMd_(['Técnico', 'Valor', 'Lectura'], [
-        ['Precio', nf_(Lx.c, 2), t.simbolo ? t.simbolo.split(':')[0] === 'BCBA' ? 'en pesos, BYMA' : 'en dólares, ' + t.simbolo : ''],
-        ['Contra media de 50 ruedas', pct_(Lx.sobre50), Lx.sobre50 == null ? '—' : Lx.sobre50 >= 0 ? 'tendencia corta alcista' : 'tendencia corta bajista'],
-        ['Contra media de 200 ruedas', pct_(Lx.sobre200), Lx.sobre200 == null ? '—' : Lx.sobre200 >= 0 ? 'tendencia larga alcista' : 'tendencia larga bajista'],
-        ['RSI (14)', nf_(Lx.rsi, 0), Lx.rsi == null ? '—' : Lx.rsi >= 70 ? 'sobrecompra' : Lx.rsi <= 30 ? 'sobreventa' : 'neutral'],
-        ['MACD contra su señal', Lx.macdArriba == null ? '—' : Lx.macdArriba ? 'arriba' : 'abajo', Lx.macdArriba == null ? '' : Lx.macdArriba ? 'impulso positivo' : 'impulso negativo'],
-        ['Distancia al máximo de 52 semanas', pct_(Lx.desdeMax), Lx.desdeMax != null && Lx.desdeMax > -3 ? 'en máximos' : ''],
-        ['Rendimiento 1 mes / 3 meses', pct_(num_(t['Perf.1M'])) + ' / ' + pct_(num_(t['Perf.3M'])), ''],
-      ]), '');
-      if (Lx.tg && Lx.tgHi && Lx.tgLo && !ba[x.especie])
-        S.push('```grafico', JSON.stringify({ tipo: 'objetivo', titulo: 'Objetivo promedio de ' + x.especie + ': USD ' + nf_(Lx.tg, 2) + ' (' + pct_(Lx.upside, 0) + ' sobre el precio)',
-          subtitulo: 'Precio objetivo de los analistas, USD', minimo: r2_(Lx.tgLo), promedio: r2_(Lx.tg), maximo: r2_(Lx.tgHi), precio: r2_(Lx.c) }), '```',
-          '> Fuente del gráfico: consenso de analistas publicado por TradingView.', '');
-    }
-    S.push('**Propuesta (regla): ' + r.p + '.** ' + r.por.charAt(0).toUpperCase() + r.por.slice(1) + '.' +
-      (r.p === 'Tomar ganancia parcial' ? ' Tamaño sugerido: un tercio de la posición, solo en las cuentas con ganancia.' : r.p === 'Rotar' ? ' Solo en las cuentas con ganancia en dólares.' : '') +
-      (dest ? ' Destino sugerido: ' + dest.txt + '.' : ''), '');
-    secAcc.push(S.join('\n'));
-  });
-  // Bonos
-  const porEspecie = {};
+  const mep = dv('MEP'), ccl = dv('Contado con liquidación'), may = dv('Mayorista');
+  const curva = ravaCurva_(), sob = curva.filter(b => SOBERANO_USD.test(b.especie)).sort((a, b) => a.dm - b.dm), porEspecie = {};
   curva.forEach(b => { porEspecie[b.especie] = b; });
-  bonG.forEach(x => {
-    const base = x.especie.replace(/[DC]$/, ''), b = porEspecie[base + 'D'] || porEspecie[x.especie] || porEspecie[base];
-    let hacia = '—', p = 'Mantener', por = 'sin regla automática para este tipo de bono; la comparación fina conviene hacerla en el chat';
-    const S = ['### ' + x.especie + (x.nombre ? ' — ' + x.nombre : '')];
-    if (b) {
-      S.push(tablaMd_(['Dato', 'Valor'], [['TIR', pct_(b.tir, 2)], ['Duration modificada', nf_(b.dm, 2)], ['Paridad', nf_(b.paridad) + '%'], ['Ley', b.ley], ['Vencimiento', fechaDmyInf_(b.vto)]]), '');
-      if (SOBERANO_USD.test(b.especie)) {
+  const rpTend = rp && rp.d30 ? (rp.valor / rp.d30 - 1) * 100 : null;
+  const hoyMs = Date.parse(hoyK_() + 'T12:00:00-03:00'), diasA = k => Math.round((Date.parse(k + 'T12:00:00-03:00') - hoyMs) / 864e5);
+  const cau = (() => { try { return caucionWeb_(); } catch (e) { return null; } })();
+  const I = [], tabla = [], agenda = [];
+  const conGan = x => (x.porCuenta || []).filter(c => c.ru != null && c.ru > 0);
+  const dondeGan = (x, frac) => conGan(x).map(c => c.cuenta + ': ' + fM_(c.ars * (frac || 1)) + ' (' + pct_(c.ru, 0) + ' en USD)').join(' · ') +
+    ((x.porCuenta || []).some(c => c.ru != null && c.ru <= 0) ? '. No se toca en las cuentas en pérdida.' : '');
+  const may1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+  // Tenencias
+  cartera.forEach(x => {
+    const gan = x.resultadoUsdPct != null && x.resultadoUsdPct > 0 && conGan(x).length;
+    if (esAcc(x)) {
+      const t = datoDe(x) || {}, Lx = lecturaTv_(t);
+      const senal = Lx.c == null ? '—' : (Lx.sobre200 != null ? (Lx.sobre200 >= 0 ? 'sobre' : 'bajo') + ' media 200' : '') + (Lx.rsi != null ? ', RSI ' + nf_(Lx.rsi, 0) : '') + (Lx.upside != null ? ', ' + pct_(Lx.upside, 0) + ' al objetivo' : '');
+      const ne = num_(t.earnings_release_next_date);
+      if (ne) { const k = Utilities.formatDate(new Date(ne * 1000), TZ, 'yyyy-MM-dd'), d = diasA(k); if (d >= 0 && d <= 14) agenda.push(x.especie + ' el ' + fechaDmyInf_(k).slice(0, 5) + ' (' + (x.porCuenta || []).map(c => c.cuenta).join(', ') + ')'); }
+      if (!gan) { tabla.push([x.especie, pct_(x.resultadoUsdPct), senal, x.resultadoUsdPct == null ? 'Sin dato en USD (falta la fecha de compra)' : 'Mantener (en pérdida en USD)']); return; }
+      const r = reglaAccion_(Lx, x.resultadoUsdPct), dest = /Rotar|ganancia/.test(r.p) ? destino(t.sector) : null;
+      tabla.push([x.especie, pct_(x.resultadoUsdPct), senal, '**' + r.p + '**' + (dest ? ' → ' + dest.tk : '')]);
+      if (r.p === 'Rotar') I.push({ prio: 1, titulo: (dest ? 'Rotar ' + x.especie + ' a ' + dest.tk : 'Vender ' + x.especie), donde: dondeGan(x), por: may1(r.por) + '.' + (dest ? ' Destino: ' + dest.txt + '.' : '') });
+      else if (r.p === 'Tomar ganancia parcial') I.push({ prio: 2, titulo: 'Tomar ganancia en ' + x.especie + ' (un tercio)' + (dest ? ' y pasar a ' + dest.tk : ''), donde: dondeGan(x, 1 / 3), por: may1(r.por) + '.' + (dest ? ' Destino: ' + dest.txt + '.' : '') });
+      else if (r.p === 'Mantener (sesgo a aumentar)') I.push({ prio: 6, titulo: 'Aumentar ' + x.especie, donde: 'cuentas que ya la tienen: ' + (x.porCuenta || []).map(c => c.cuenta + ' (' + nf_(c.peso, 0) + '% de la cartera)').join(', '), por: may1(r.por) + '.' });
+      return;
+    }
+    if (esBono(x)) {
+      const base = x.especie.replace(/[DC]$/, ''), b = porEspecie[base + 'D'] || porEspecie[x.especie] || porEspecie[base];
+      let p = 'Mantener', hacia = '', por = '';
+      if (b && gan && SOBERANO_USD.test(b.especie)) {
         const parecido = o => o.especie !== b.especie && Math.abs(o.dm - b.dm) <= 1;
         const alt = sob.filter(o => parecido(o) && o.ley === b.ley && o.tir >= b.tir + 0.75).sort((a, c) => c.tir - a.tir)[0] ||
           sob.filter(o => parecido(o) && o.ley !== b.ley && o.tir >= b.tir + 1.5).sort((a, c) => c.tir - a.tir)[0];
-        const corto = ['=', '≠'].map(m => sob.filter(o => (m === '=') === (o.ley === b.ley) && o.dm < b.dm - 1.5 && o.tir >= b.tir - 2)
-          .sort((a, c) => a.dm - c.dm)[0]).filter(Boolean)[0];
-        if (alt) { p = 'Rotar'; hacia = alt.especie; por = alt.especie + ' tiene duration parecida (' + nf_(alt.dm, 2) + ') y rinde ' + pct_(alt.tir - b.tir, 2).replace('%', ' p. p.') + ' más (TIR ' + pct_(alt.tir, 2) + ', ley ' + alt.ley + ')' + (alt.ley !== b.ley ? '; ojo: cambia de ley ' + b.ley + ' a ley ' + alt.ley + ', y parte del rendimiento extra paga esa menor protección' : ''); }
-        else if (rpTend != null && rpTend > 10 && b.dm > 3 && corto) { p = 'Acortar duration'; hacia = corto.especie; por = 'el riesgo país subió ' + nf_(rpTend, 0) + '% en 30 días; ' + corto.especie + ' tiene duration ' + nf_(corto.dm, 2) + ' con TIR ' + pct_(corto.tir, 2); }
-        else if (rpTend != null && rpTend < 0) { p = 'Mantener'; por = 'el riesgo país viene bajando (' + pct_(rpTend, 0) + ' en 30 días) y no hay en la curva un bono de duration parecida que rinda claramente más'; }
-        else por = 'no hay en la curva un bono de duration parecida que rinda claramente más';
-      } else if (/Obligaci/.test(b.tipo || '')) {
+        const corto = ['=', '≠'].map(m => sob.filter(o => (m === '=') === (o.ley === b.ley) && o.dm < b.dm - 1.5 && o.tir >= b.tir - 2).sort((a, c) => a.dm - c.dm)[0]).filter(Boolean)[0];
+        if (alt) { p = 'Rotar'; hacia = alt.especie; por = alt.especie + ' tiene duration parecida (' + nf_(alt.dm, 1) + ') y rinde ' + nf_(alt.tir - b.tir, 2) + ' p. p. más (TIR ' + pct_(alt.tir, 2) + ' contra ' + pct_(b.tir, 2) + ')' + (alt.ley !== b.ley ? '; ojo: pasa de ley ' + b.ley + ' a ley ' + alt.ley : '') + '.'; }
+        else if (rpTend != null && rpTend > 10 && b.dm > 3 && corto) { p = 'Acortar duration'; hacia = corto.especie; por = 'El riesgo país subió ' + nf_(rpTend, 0) + '% en 30 días; ' + corto.especie + ' tiene duration ' + nf_(corto.dm, 1) + ' (contra ' + nf_(b.dm, 1) + ') con TIR ' + pct_(corto.tir, 2) + '.'; }
+      } else if (b && gan && /Obligaci/.test(b.tipo || '') && b.paridad > 105 && b.tir < 6) {
         const s = sob.filter(o => Math.abs(o.dm - b.dm) <= 1).sort((a, c) => c.tir - a.tir)[0];
-        if (b.paridad > 105 && b.tir < 6) { p = 'Tomar ganancia parcial'; por = 'paridad de ' + nf_(b.paridad) + '% y TIR de ' + pct_(b.tir, 2) + ': el recorrido que queda es chico' + (s ? '; ' + s.especie + ' (soberano, duration parecida) rinde ' + pct_(s.tir, 2) + ', con más riesgo' : ''); }
-        else por = 'la ON rinde ' + pct_(b.tir, 2) + (s ? ' contra ' + pct_(s.tir, 2) + ' del soberano de duration parecida (' + s.especie + '); el diferencial paga el menor riesgo' : '');
+        p = 'Tomar ganancia parcial'; hacia = s ? s.especie : ''; por = 'Paridad de ' + nf_(b.paridad, 0) + '% y TIR de ' + pct_(b.tir, 2) + ': queda poco recorrido' + (s ? '; ' + s.especie + ' (soberano, duration parecida) rinde ' + pct_(s.tir, 2) + ', con más riesgo' : '') + '.';
       }
-    } else S.push('Sin datos de Rava para esta especie.', '');
-    S.push('Resultado en dólares: **' + pct_(x.resultadoUsdPct) + '** · cuentas con ganancia: ' + x.cuentasConGanancia.join(', ') + (x.cuentasConPerdida.length ? ' · en pérdida (no se tocan): ' + x.cuentasConPerdida.join(', ') : '') + '.', '',
-      '**Propuesta (regla): ' + p + '.** ' + por.charAt(0).toUpperCase() + por.slice(1) + '.', '');
-    resumen.push([x.especie, x.clase, pct_(x.resultadoUsdPct), b ? 'TIR ' + pct_(b.tir, 1) + ', DM ' + nf_(b.dm, 1) : '—', '—', '**' + p + '**', hacia]);
-    secBon.push(S.join('\n'));
+      tabla.push([x.especie, pct_(x.resultadoUsdPct), b ? 'TIR ' + pct_(b.tir, 1) + ', duration ' + nf_(b.dm, 1) : '—',
+        x.resultadoUsdPct == null ? 'Sin dato en USD' : !gan ? 'Mantener (en pérdida en USD)' : '**' + p + '**' + (hacia ? ' → ' + hacia : '')]);
+      if (p !== 'Mantener') I.push({ prio: 2, titulo: (p === 'Acortar duration' ? 'Acortar duration: ' : p === 'Rotar' ? 'Rotar ' : 'Tomar ganancia en ') + x.especie + (hacia ? (p === 'Tomar ganancia parcial' ? ' y pasar a ' : ' a ') + hacia : ''), donde: dondeGan(x, p === 'Tomar ganancia parcial' ? 1 / 3 : 1), por });
+      return;
+    }
+    tabla.push([x.especie, pct_(x.resultadoUsdPct), '—', 'Mantener']);
   });
-  otrosG.forEach(x => resumen.push([x.especie, x.clase, pct_(x.resultadoUsdPct), '—', '—', 'Mantener', '—']));
-  // Resumen
-  L.push('## Resumen', '');
-  L.push(gan.length ? 'Hay **' + gan.length + '** tenencias con ganancia en dólares (las únicas que se evalúan para vender o rotar), ' + per.length + ' en pérdida (no se proponen ventas) y ' + sinDato.length + ' sin dato en dólares (falta la fecha de compra).'
-    : 'Hoy ninguna tenencia tiene ganancia en dólares con dato suficiente; no se proponen rotaciones.', '');
-  if (resumen.length) L.push(tablaMd_(['Tenencia', 'Clase', 'Resultado en USD', 'Lectura', 'Hasta objetivo', 'Propuesta', 'Hacia'], resumen), '');
-  // Contexto
-  L.push('## Contexto argentino', '');
-  const ctx = [];
-  if (rp) ctx.push(['Riesgo país', nf_(rp.valor, 0) + ' pb (' + Utilities.formatDate(new Date(rp.fecha + 'T12:00:00'), TZ, 'dd/MM') + ')', (rp.d30 ? pct_((rp.valor / rp.d30 - 1) * 100, 0) + ' en 30 días' : '') + (rp.d90 ? ', ' + pct_((rp.valor / rp.d90 - 1) * 100, 0) + ' en 90' : ''),
-    'rango de 12 meses: ' + nf_(rp.min12, 0) + ' a ' + nf_(rp.max12, 0) + ' pb. ' + (rpTend == null ? '' : rpTend < -3 ? 'Baja: favorece a los bonos largos.' : rpTend > 3 ? 'Sube: conviene menos duration.' : 'Estable.')]);
-  if (mep) ctx.push(['Dólar MEP', '$ ' + nf_(mep, 0), '', ofi ? 'brecha con el oficial: ' + pct_((mep / ofi - 1) * 100) : '']);
-  if (ccl) ctx.push(['Contado con liquidación', '$ ' + nf_(ccl, 0), '', mep ? 'canje con el MEP: ' + pct_((ccl / mep - 1) * 100) : '']);
-  if (ofi) ctx.push(['Dólar oficial', '$ ' + nf_(ofi, 0), '', '']);
-  if (ctx.length) L.push(tablaMd_(['Variable', 'Hoy', 'Variación', 'Lectura'], ctx), '');
-  if (sob.length) {
-    L.push('**Curva soberana en dólares** (Rava, especies D):', '');
-    L.push(tablaMd_(['Bono', 'Ley', 'TIR', 'Duration', 'Paridad', 'Vencimiento'], sob.map(b => [b.especie, b.ley, pct_(b.tir, 2), nf_(b.dm, 2), nf_(b.paridad) + '%', fechaDmyInf_(b.vto)])), '');
-    const pares = sob.filter(b => /^GD/.test(b.especie)).map(g => { const a = porEspecie['AL' + g.especie.slice(2)]; return a ? g.especie.slice(2, 4) + ': ' + nf_((a.tir - g.tir) * 100, 0) + ' pb' : null; }).filter(Boolean);
-    if (pares.length) L.push('Diferencial Ley Argentina contra Ley Nueva York (Bonar − Global, misma fecha): ' + pares.join(' · ') + '.', '');
+  // Concentración (acciones y CEDEARs que pesan más de OPO_CONC_MAX% de una cuenta)
+  cartera.filter(esAcc).forEach(x => {
+    const c = (x.porCuenta || []).filter(k => k.peso != null && k.peso > OPO_CONC_MAX);
+    if (!c.length) return;
+    const g = c.filter(k => k.ru != null && k.ru > 0);
+    I.push({ prio: 5, titulo: 'Bajar el peso de ' + x.especie, donde: c.map(k => k.cuenta + ': ' + nf_(k.peso, 0) + '% de la cartera (' + fM_(k.ars) + ')').join(' · '),
+      por: 'Una sola especie concentra más del ' + OPO_CONC_MAX + '% de la cartera valuada. ' + (g.length === c.length ? 'Tiene ganancia en dólares: se puede reducir sin realizar pérdida.' : 'Donde está en pérdida en dólares, conviene diversificar con lo nuevo que entre, sin vender.') });
+  });
+  // Pesos y dólares sin invertir (hoja Cuentas: efectivo neto + movimientos + cheques acreditados)
+  const K = ss.getSheetByName('Cuentas'), libres = [];
+  if (K && K.getLastRow() > 1) K.getRange(2, 1, K.getLastRow() - 1, 11).getValues().filter(r => /^\d+$/.test(String(r[0]))).forEach(r => {
+    const n = v => num_(v) || 0;
+    libres.push({ cuenta: String(r[0]), ars: n(r[2]) + n(r[6]) + n(r[8]), usd: n(r[3]) + n(r[7]) });
+  });
+  const letras = curva.filter(b => /^[ST]\d\d[A-Z]\d$/.test(b.especie) && b.vto && b.tir > 0).map(b => Object.assign({ d: diasA(b.vto) }, b)).filter(b => b.d >= 20);
+  const pes = libres.filter(c => c.ars >= OPO_PESOS_MIN), totP = pes.reduce((s, c) => s + c.ars, 0);
+  if (pes.length) {
+    const corta = letras.filter(b => b.d <= 200).map(b => Object.assign({ tna: tnaDe_(b.tir, b.d) }, b)).sort((a, b) => b.tna - a.tna)[0];
+    const cauT = cau && cau.tna ? cau.tna : null;
+    const porP = corta && (!cauT || corta.tna > cauT + 1)
+      ? corta.especie + ' (vence el ' + fechaDmyInf_(corta.vto) + ', en ' + corta.d + ' días) rinde ' + nf_(corta.tna, 1) + '% TNA (' + nf_(corta.tir, 1) + '% TEA)' + (cauT ? ' contra ' + nf_(cauT, 1) + '% de la caución' : '') + '. Lo que haga falta en el corto plazo, a caución.'
+      : cauT ? 'La caución rinde ' + nf_(cauT, 1) + '% TNA' + (corta ? ', casi lo mismo que la letra corta más rendidora (' + corta.especie + ', ' + nf_(corta.tna, 1) + '% TNA)' : '') + ': colocar a caución y mantener la liquidez.' : 'Colocar a caución o en una Lecap corta.';
+    I.push({ prio: 3, titulo: 'Invertir ' + fM_(totP) + ' en pesos sin colocar' + (corta && (!cauT || corta.tna > cauT + 1) ? ' en ' + corta.especie : ' a caución'),
+      donde: pes.sort((a, b) => b.ars - a.ars).map(c => c.cuenta + ': ' + fM_(c.ars)).join(' · '), por: porP });
   }
-  L.push('## Acciones y CEDEARs con ganancia en dólares', '');
-  L.push(secAcc.length ? secAcc.join('\n') : 'Ninguna acción o CEDEAR tiene ganancia en dólares con dato suficiente.', '');
-  L.push('## Bonos y renta fija con ganancia en dólares', '');
-  L.push(secBon.length ? secBon.join('\n') : 'Ningún bono tiene ganancia en dólares con dato suficiente.', '');
-  // Ideas
-  const ideas = [], vistos = new Set();
-  cand.forEach(c => { if (ideas.length < 8 && !sectoresEnCartera.has(c.t.sector) && !vistos.has(c.t.sector)) { vistos.add(c.t.sector); ideas.push(c); } });
-  L.push('## Ideas para rotar (CEDEARs de sectores que no están en cartera)', '');
-  L.push(ideas.length ? tablaMd_(['CEDEAR', 'Empresa', 'Sector', 'Hasta objetivo', 'Consenso', 'Crec. ingresos', 'P/E', 'RSI', 'Contra MM200'], ideas.map(c => {
-    const Lc = lecturaTv_(c.t); return [c.u.cedear, c.t.description || '', sectorDe(c.t), pct_(Lc.upside, 0), recTexto_(Lc.rec), pct_(num_(c.t.total_revenue_yoy_growth_ttm), 0), nf_(num_(c.t.price_earnings_ttm)), nf_(Lc.rsi, 0), pct_(Lc.sobre200, 0)]; }))
-    + '\n\nFiltro: CEDEARs con volumen en BYMA, empresas de más de USD 10.000 millones, precio sobre la media de 200 ruedas, RSI entre 40 y 68, impulso positivo, al menos 10% hasta el objetivo promedio y consenso comprador; un activo por sector.'
-    : 'Hoy ningún CEDEAR de un sector ausente pasa el filtro.', '');
-  // Pérdidas y sin dato
-  L.push('## Tenencias en pérdida en dólares', '');
-  L.push(per.length ? tablaMd_(['Tenencia', 'Clase', 'Resultado en USD', 'Criterio'], per.map(x => [x.especie, x.clase, pct_(x.resultadoUsdPct), 'Mantener; no se propone vender en pérdida'])) : 'Ninguna.', '');
-  if (sinDato.length) L.push('**Sin dato en dólares** (falta la fecha de compra en la hoja de compras): ' + sinDato.map(x => x.especie).join(', ') + '.', '');
-  L.push('## Cómo se arma este informe', '',
-    '- Solo se evalúan para vender o rotar las tenencias con resultado positivo en dólares, y solo en las cuentas que tienen esa ganancia; el resultado sigue el criterio de la vista "Todo en USD" y no suma la renta cobrada de los bonos.',
-    '- Acciones y CEDEARs: **Rotar** si el precio perdió la media de 200 ruedas y el MACD está debajo de su señal; **Tomar ganancia parcial** si la ganancia es de 15% o más y hay sobrecompra (RSI de 70 o más), el precio está a menos de 5% del objetivo de los analistas o más de 35% sobre la media de 200; si no, **Mantener**.',
-    '- Bonos soberanos en dólares: **Rotar** si otro Global o Bonar de duration parecida rinde 0,75 p. p. más; **Acortar duration** si el riesgo país subió más de 10% en 30 días. ON: **Tomar ganancia parcial** con paridad mayor a 105% y TIR menor a 6%.',
-    '- Destino de cada rotación: primero un CEDEAR del mismo sector que pase el filtro de ideas; si no hay, uno de un sector que no esté en cartera (un activo por sector).',
-    '- Fuentes: carteras de la app, TradingView (fundamentals, técnico y consenso de analistas), Rava (CEDEARs operados y curva de bonos), dolarapi y argentinadatos (riesgo país).', '',
-    '> Para sumar lo que dicen bancos, consultoras y especialistas, pedíselo a Claude en el chat: arma el informe completo y lo carga por Drive. Esto es apoyo de análisis, no asesoramiento financiero; la decisión es del asesor según el perfil de cada cliente.');
+  const usd = libres.filter(c => c.usd >= OPO_USD_MIN), totU = usd.reduce((s, c) => s + c.usd, 0);
+  if (usd.length) {
+    const b = sob.filter(o => o.dm <= 2.5 && o.tir > 0).sort((a, c) => c.tir - a.tir)[0];
+    I.push({ prio: 3, titulo: 'Invertir ' + fU_(totU) + ' sin colocar' + (b ? ' en ' + b.especie : ''), donde: usd.sort((a, c) => c.usd - a.usd).map(c => c.cuenta + ': ' + fU_(c.usd)).join(' · '),
+      por: b ? b.especie + ' rinde ' + pct_(b.tir, 1) + ' de TIR en dólares con duration ' + nf_(b.dm, 1) + ' (ley ' + b.ley + ', vence el ' + fechaDmyInf_(b.vto) + '): el bono corto que más paga de la curva.' : 'Hay dólares sin invertir; la curva de Rava no respondió para sugerir un bono.' });
+  }
+  // Tasa en pesos contra el futuro de dólar del mismo mes (mayorista)
+  let fut = null;
+  if (may && letras.length) {
+    const sim = b => 'MATBAROFEX:DLR' + FUT_MES[+b.vto.slice(5, 7) - 1] + b.vto.slice(0, 4);
+    const ft = (() => { try { return tvScan_(Array.from(new Set(letras.filter(b => b.d <= 400).map(sim))), ['close']); } catch (e) { return {}; } })();
+    // El futuro vence el último día hábil del mes: solo se comparan letras que vencen a menos de 7 días de esa fecha y a 60 días o más.
+    const vtoFut = k => { const d = new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+    fut = letras.filter(b => b.d >= 60 && b.d <= 400 && ft[sim(b)] && num_(ft[sim(b)].close) && Math.abs(diasA(vtoFut(b.vto)) - b.d) <= 7).map(b => {
+      const F = ft[sim(b)].close, dF = diasA(vtoFut(b.vto)), teaF = (Math.pow(F / may, 365 / dF) - 1) * 100;
+      return { b, F, teaF, dif: b.tir - teaF, dlr: 'DLR' + b.vto.slice(5, 7) + b.vto.slice(0, 4) };
+    }).sort((a, c) => Math.abs(c.dif) - Math.abs(a.dif))[0] || null;
+    if (fut && fut.dif >= 2.5) I.push({ prio: 4, titulo: 'Tasa en pesos cubierta: ' + fut.b.especie + ' + compra de ' + fut.dlr,
+      donde: 'cuentas con pesos para colocar hasta el ' + fechaDmyInf_(fut.b.vto),
+      por: fut.b.especie + ' rinde ' + nf_(fut.b.tir, 1) + '% TEA y el futuro ' + fut.dlr + ' ($ ' + nf_(fut.F, 1) + ') implica una suba del mayorista de ' + nf_(fut.teaF, 1) + '% anual. Comprando el futuro por el mismo monto se asegura la diferencia: ≈ ' + nf_(((1 + fut.b.tir / 100) / (1 + fut.teaF / 100) - 1) * 100, 1) + '% anual en dólares.' });
+    else if (fut && fut.dif <= -2.5) I.push({ prio: 4, titulo: 'Tasa y cobertura: comprar dólares y vender ' + fut.dlr,
+      donde: 'cuentas con pesos para colocar hasta el ' + fechaDmyInf_(fut.b.vto),
+      por: 'La venta del futuro ($ ' + nf_(fut.F, 1) + ' contra $ ' + nf_(may, 1) + ' del mayorista) asegura ' + nf_(fut.teaF, 1) + '% TEA en pesos, contra ' + nf_(fut.b.tir, 1) + '% de ' + fut.b.especie + ', del mismo plazo.' });
+  }
+  // Ideas de compra: hasta tres CEDEARs no usados como destino, uno por sector
+  const compras = [], sect = new Set();
+  cand.forEach(c => { if (compras.length < 3 && !usadas.has(c.u.cedear) && !sect.has(c.t.sector)) { sect.add(c.t.sector); compras.push(c); } });
+  if (compras.length) I.push({ prio: 7, titulo: 'Ideas de compra: ' + compras.map(c => c.u.cedear).join(', ').replace(/, ([^,]*)$/, ' y $1'),
+    donde: 'con la liquidez disponible o con lo que liberen las rotaciones',
+    por: compras.map(c => { const Lc = lecturaTv_(c.t); return c.u.cedear + ' (' + sectorDe(c.t) + '): ' + pct_(Lc.upside, 0) + ' al objetivo, ' + recTexto_(Lc.rec).replace(/^[\d,]+ \((.*)\)$/, '$1') + ', ingresos ' + pct_(num_(c.t.total_revenue_yoy_growth_ttm), 0) + ' interanual'; }).join('; ') + '.' });
+  if (agenda.length) I.push({ prio: 8, titulo: 'Balances en los próximos 14 días', donde: agenda.join(' · '), por: 'Antes del balance conviene no aumentar la posición; después, ver el análisis en Informes → Balances.' });
+  I.sort((a, b) => a.prio - b.prio);
+  // Markdown
+  const L = ['# Oportunidades', Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy') + ' · ' + OPO_MARCA + ' (sin IA)', ''];
+  L.push('## ' + (I.length ? I.length + ' idea' + (I.length > 1 ? 's' : '') + ' para hoy' : 'Ideas para hoy'), '');
+  if (!I.length) L.push('Hoy ninguna regla se activa: la cartera queda como está.', '');
+  I.slice(0, 10).forEach((d, k) => L.push('### ' + (k + 1) + '. ' + d.titulo, '', '- **Dónde:** ' + d.donde, '- **Por qué:** ' + d.por, ''));
+  L.push('## Tenencias revisadas', '', tablaMd_(['Tenencia', 'Resultado en USD', 'Señal', 'Propuesta'], tabla), '');
+  const dat = [];
+  if (rp) dat.push('**Riesgo país:** ' + nf_(rp.valor, 0) + ' pb' + (rp.d30 ? ' (' + pct_((rp.valor / rp.d30 - 1) * 100, 0) + ' en 30 días' + (rpTend == null ? '' : rpTend < -3 ? ', favorece a los bonos largos' : rpTend > 3 ? ', conviene menos duration' : '') + ')' : '') + '.');
+  if (mep) dat.push('**Dólar:** MEP $ ' + nf_(mep, 0) + (ccl ? ' · CCL $ ' + nf_(ccl, 0) + ' (canje ' + pct_((ccl / mep - 1) * 100) + ')' : '') + (may ? ' · mayorista $ ' + nf_(may, 0) : '') + '.');
+  if (cau && cau.tna) dat.push('**Caución en pesos:** ' + nf_(cau.tna, 1) + '% TNA.');
+  if (fut) dat.push('**Futuro de dólar:** ' + fut.dlr + ' a $ ' + nf_(fut.F, 1) + ', ' + nf_(fut.teaF, 1) + '% TEA implícita contra ' + nf_(fut.b.tir, 1) + '% de ' + fut.b.especie + '.');
+  const pares = sob.filter(b => /^GD/.test(b.especie)).map(g => { const a = porEspecie['AL' + g.especie.slice(2)]; return a ? g.especie.slice(2, 4) + ': ' + nf_((a.tir - g.tir) * 100, 0) + ' pb' : null; }).filter(Boolean);
+  if (pares.length) dat.push('**Ley local contra ley Nueva York** (Bonar − Global): ' + pares.join(' · ') + '.');
+  if (dat.length) L.push('## Datos del día', '', dat.map(s => '- ' + s).join('\n'), '');
+  L.push('## Criterios', '',
+    '- Solo se propone vender o rotar lo que tiene ganancia en dólares, y solo en las cuentas con esa ganancia.',
+    '- Acciones y CEDEARs: rotar si perdió la media de 200 ruedas con MACD negativo; tomar un tercio de ganancia con 15% o más y sobrecompra o el objetivo de los analistas cerca. Bonos: rotar si otro de duration parecida rinde 0,75 p. p. más; acortar si el riesgo país sube más de 10% en 30 días.',
+    '- Liquidez: pesos desde ' + fM_(OPO_PESOS_MIN) + ' y dólares desde ' + fU_(OPO_USD_MIN) + ' por cuenta. Concentración: una especie con más del ' + OPO_CONC_MAX + '% de la cartera.',
+    '- Fuentes: carteras de la app, TradingView, Rava, dolarapi y argentinadatos.', '',
+    '> Apoyo de análisis, no asesoramiento financiero: la decisión es del asesor según el perfil de cada cliente.');
   let md = L.join('\n');
   if (md.length > 49000) md = md.slice(0, md.lastIndexOf('\n## ', 49000)) + '\n\n> Informe recortado por el tamaño máximo de la celda.';
   return md;

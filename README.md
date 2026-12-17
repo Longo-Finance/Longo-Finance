@@ -68,25 +68,28 @@ valuación, por qué se mueve la acción, qué mirar, guidance y proyecciones de
 Informe de oportunidades de mercado y rotaciones de activos en cartera. Solo propone reducir o rotar tenencias con
 **ganancia en dólares**, y solo en las cuentas donde esa tenencia gana en dólares; las que están en pérdida se informan pero no se tocan.
 
-- Arriba de cada informe, la app muestra en vivo las tenencias con ganancia en dólares (mismo cálculo que la vista "Todo en USD":
-  activos en dólares contra su precio de compra; CEDEARs y acciones con ADR, cotización en EE.UU. de hoy contra la del día de
-  compra; el resto, valor al MEP de hoy contra el costo al MEP del día de compra). Sin fecha de compra no hay dato y no se rota.
 - **Versión por reglas (sin costo, la que corre siempre):** la arma la propia app, sin IA ni claves, desde el disparador horario de
   balances: los días hábiles desde las 19 h (una vez por día; si se vuelve a generar, reemplaza el del día), o en la primera hora si
-  todavía no hay ninguno. También desde el menú Carteras → "Generar informe de oportunidades". Usa datos gratuitos:
-  - Acciones y CEDEARs con ganancia en USD: fundamentals (P/E, crecimiento de ingresos, márgenes, flujo libre, deuda, ROE, consenso
-    y precio objetivo de analistas, próximo balance) y técnico (medias de 50 y 200 ruedas, RSI, MACD, máximo de 52 semanas) de
-    TradingView, con gráfico del precio objetivo. **Rotar** si el precio perdió la media de 200 y el MACD está debajo de su señal;
-    **Tomar ganancia parcial** (un tercio) si gana 15% o más y hay sobrecompra, el precio está a menos de 5% del objetivo o más de 35%
-    sobre la media de 200; si no, **Mantener** (con variantes "vigilar" y "sesgo a aumentar").
-  - Destino de cada rotación: CEDEARs con volumen en BYMA (Rava, tipo CD) que pasan un filtro (más de USD 10.000 millones,
-    precio sobre la media de 200, RSI 40–68, impulso positivo, 10% o más hasta el objetivo, consenso comprador): primero uno del
-    mismo sector y, si no hay, uno de un sector que no esté en cartera. La sección "Ideas para rotar" lista los mejores, uno por sector.
-  - Bonos: contexto argentino (riesgo país y su variación a 30 y 90 días de argentinadatos, MEP, CCL, oficial y brecha de dolarapi),
-    curva soberana en dólares de Rava (TIR, duration, paridad, diferencial de ley). **Rotar** si otro Global o Bonar de duration
-    parecida rinde 0,75 p. p. más (misma ley) o 1,5 p. p. más (otra ley, con advertencia); **Acortar duration** si el riesgo país
-    subió más de 10% en 30 días. ON: **Tomar ganancia parcial** con paridad mayor a 105% y TIR menor a 6%.
-  - Las reglas quedan explicadas al final de cada informe.
+  todavía no hay ninguno. También desde el menú Carteras → "Generar informe de oportunidades". Al cambiar el formato
+  (`OPO_REGLAS_VER` en `Codigo.gs`) se rehace en la hora siguiente. El informe es corto:
+  - **Ideas para hoy** (hasta 10, cada una con dónde, cuánto y por qué), en este orden:
+    1. Rotar o vender acciones y CEDEARs con ganancia en USD que perdieron la media de 200 ruedas con MACD negativo, o tomar un
+       tercio de ganancia (15% o más con sobrecompra, el objetivo de los analistas cerca o más de 35% sobre la media de 200). Destino:
+       un CEDEAR con volumen en BYMA que pase el filtro (más de USD 10.000 millones, sobre la media de 200, RSI 40–68, impulso
+       positivo, 10% o más hasta el objetivo, consenso comprador), del mismo sector o de uno que no esté en cartera.
+    2. Bonos con ganancia en USD: rotar si otro Global o Bonar de duration parecida rinde 0,75 p. p. más (1,5 si cambia de ley, con
+       advertencia); acortar duration si el riesgo país subió más de 10% en 30 días; ON con paridad mayor a 105% y TIR menor a 6%.
+    3. Pesos sin colocar (desde $ 2 M por cuenta, hoja Cuentas: efectivo neto + movimientos + cheques acreditados): la Lecap o
+       Boncap de hasta 200 días que más rinde, si supera a la caución por más de 1 p. p.; si no, caución. Dólares sin colocar (desde
+       US$ 2.000): el Global o Bonar de duration hasta 2,5 que más rinde.
+    4. Tasa en pesos contra el futuro de dólar del mismo vencimiento (mayorista, ROFEX en TradingView): si la letra rinde 2,5 p. p.
+       más que la tasa implícita, letra + compra del futuro; si rinde 2,5 p. p. menos, compra de dólares + venta del futuro.
+    5. Concentración: una acción o CEDEAR con más del 30% de la cartera de una cuenta.
+    6. Aumentar las tenencias con tendencia alcista, recorrido hasta el objetivo y consenso comprador.
+    7. Hasta tres ideas de compra (CEDEARs que pasan el filtro, uno por sector) y los balances de empresas en cartera de los
+       próximos 14 días.
+  - **Tenencias revisadas** (una tabla con resultado en USD, señal y propuesta), **Datos del día** (riesgo país, dólares, caución,
+    futuro y diferencial de ley) y los criterios.
 - **Informe completo (bancos, consultoras, guías y balances oficiales):** lo escribe una tarea programada de Claude en la nube
   (los domingos; también se puede pedir en el chat) y lo deja en Drive como `oportunidades-importar.json`, con filas
   `[fecha AAAA-MM-DD, Markdown]`. El disparador horario lo importa a la hoja (si ya hay un informe completo de esa fecha, lo
