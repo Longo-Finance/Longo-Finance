@@ -139,6 +139,9 @@ liquida por diferencias diarias.
 Los datos de cada posición se cargan a mano en la hoja "Futuros" de la planilla (se crea sola), una fila por cuenta y
 contrato: `Cuenta`, `Contrato`, `Precio de entrada`, `Fecha de entrada (opcional)`, `Estrategia`, `Nota`. Con la fecha
 de entrada se calcula también la tasa implícita al entrar (contra el mayorista de ese día).
+Con precio y fecha de entrada, debajo del grupo aparecen dos filas: la cobertura (los dólares que cubre el futuro,
+valuados al mayorista del día de entrada y de hoy) y el neto futuro + cobertura. Supone que la posición cubre dólares
+propios por el mismo monto.
 
 ## Posiciones y movimientos de Nasini (automático)
 No depende de ninguna computadora prendida: a las 18:00 la planilla le pide a GitHub que corra el robot

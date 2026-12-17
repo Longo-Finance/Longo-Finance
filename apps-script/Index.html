@@ -439,12 +439,24 @@ function filaFuturo(a,x){
   const tna=(F,S,d)=>F&&S&&d?(F/S-1)*365/d*100:null;
   const tHoy=tna(u,f.spot,dias()), tEnt=tna(pc,f.spotEntrada,f.fecha?dias(f.fecha):null);
   const pl=u!=null&&pc!=null?(u-pc)*q*m:null;
+  // Cobertura: los dólares que el futuro cubre (−cantidad × contrato), valuados al mayorista de la entrada y de hoy.
+  const cobAmt=f.spot&&f.spotEntrada?(f.spot-f.spotEntrada)*(-q)*m:null, cobBase=f.spotEntrada?f.spotEntrada*Math.abs(q)*m:null;
   const partes=[f.estrategia||'',pc!=null?(q<0?'vendido':'comprado')+' a $ '+nf(pc,2):'falta el precio de entrada en la hoja Futuros',
     tEnt!=null?'tasa implícita al entrar '+nf(tEnt,1)+'% TNA':'',tHoy!=null?'hoy '+nf(tHoy,1)+'% TNA':'',f.vto?'vence '+dmy(new Date(f.vto+'T12:00:00-03:00').getTime()):''].filter(Boolean);
   return {acct:a,sec:'ARS',g:'Futuros',tk:x.ticker,name:x.instrumento+' · '+partes.join(' · '),clase:'Futuros',fut:true,mult:m,
     qty:q,px:u,u,pc,fx:1,imp:0,ars:0,vd:f.var!=null?f.var:null,vdAmt:prev!=null?(u-prev)*q*m:0,fuente:u!=null?'TradingView':x.fuente,
-    pl,plp:pl!=null&&pc?pl/(pc*Math.abs(q)*m)*100:null,bond:false,mov:false,
+    pl,plp:pl!=null&&pc?pl/(pc*Math.abs(q)*m)*100:null,bond:false,mov:false,cobAmt,cobBase,spot:f.spot,spotEntrada:f.spotEntrada,fecha:f.fecha,
     cobTip:`Contrato de US$ ${nf(m,0)}; ${nf(Math.abs(q),0)} contratos = US$ ${nf(Math.abs(q)*m,0)}. Sin valor de capital: el resultado se liquida en pesos por diferencias diarias.${f.nota?' '+f.nota:''}`};
+}
+// Filas bajo el grupo Futuros: resultado de los dólares cubiertos (al mayorista) y neto futuro + cobertura.
+function filasCobertura(rows,ncol,conv){
+  const rc=rows.filter(r=>r.cobAmt!=null&&r.pl!=null);
+  if(!rc.length)return '<tr class="sub"><td class="l hint" colspan="'+ncol+'">Para ver el neto con la cobertura, cargue el precio y la fecha de entrada en la hoja Futuros.</td></tr>';
+  const cob=sum(rc,r=>r.cobAmt), pl=sum(rc,r=>r.pl), neto=cob+pl, base=sum(rc,r=>r.cobBase), usd=sum(rc,r=>Math.abs(r.qty)*r.mult);
+  const det=rc.map(r=>r.tk+': US$ '+nf(Math.abs(r.qty)*r.mult,0)+', mayorista $ '+nf(r.spotEntrada,2)+' el '+dmyK(r.fecha)+' → $ '+nf(r.spot,2)+' hoy').join('; ');
+  const fila=(txt,v,pct,tip)=>`<tr class="sub"><td class="l" colspan="${ncol-3}" title="${esc(tip)}">${txt}</td><td class="mono ${cl(v)}">${nf(conv(v))}</td><td class="mono ${cl(v)}">${pct==null?'':fPct(pct)}</td><td></td></tr>`;
+  return fila(`Cobertura: US$ ${nf(usd,0)} cubiertos, valuados al mayorista`,cob,base?cob/base*100:null,det)
+    +fila('<b>Neto futuro + cobertura</b>',neto,base?neto/base*100:null,'Resultado del futuro ('+nf(pl)+') más la suba de los dólares cubiertos ('+nf(cob)+'), sobre el valor de esos dólares al entrar ($ '+nf(base)+'). Supone que la posición cubre dólares propios por el mismo monto.');
 }
 function cobrados(r,a){
   Object.assign(r,{cob:0,cobTot:0,cobTip:''});
@@ -779,6 +791,7 @@ function renderReport(a){
         ${cashG?'':`<td class="mono ${cl(enUSD?r.vdU:r.vd)}">${fPct(enUSD&&!r.isE?r.vdU:r.vd)}</td>${plCells(r)}`}
         <td class="mono">${r.cash?'':(gross?nf(r.ars/gross*100,2)+'%':'')}</td></tr>`}).join('')}
       <tr class="sub"><td class="l">${esc(label)}</td><td></td>${cashG?'':'<td></td>'}<td></td>${cashG?'':'<td></td>'}<td class="mono ${cl(gtot)}">${nf(conv(gtot,rows[0]))}</td>${cashG?'':`<td class="mono ${cl(gvd)}">${gvd?nf(enUSD?gvd:conv(gvd,rows[0])):''}</td>${plSub}`}<td class="mono">${cashG?'':(gross?(sum(rows,r=>r.ars)/gross*100).toFixed(1)+'%':'')}</td></tr>
+      ${g==='Futuros'?filasCobertura(rows,COLS.length,v=>conv(v,rows[0])):''}
       </tbody></table></div></details>`;
     }
     const s=S[a];
