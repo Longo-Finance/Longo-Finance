@@ -68,9 +68,7 @@ function robotGitHub_() {
     traerResultados_(ss);
     const P = PropertiesService.getScriptProperties();
     const min = +Utilities.formatDate(new Date(), TZ, 'H') * 60 + +Utilities.formatDate(new Date(), TZ, 'm');
-    if (!diaHabil_() || min < GH_HORA || (P.getProperty('NASINI_FECHA') || '') >= hoy) return;
-    const carpeta = carpetaNasini_();
-    if (carpeta && archivosNasini_(carpeta).some(x => x.fecha === hoy)) return;   // ya está (lo dejó la Mac o una corrida anterior)
+    if (!diaHabil_() || min < GH_HORA || cierreHecho_(hoy)) return;
     const d = JSON.parse(P.getProperty('NASINI_GH_DIA') || '{}');
     if (d.fecha === hoy && (d.n >= GH_INTENTOS || d.pendiente)) return;
     dispararRobot_(hoy, false);
@@ -82,6 +80,15 @@ function robotGitHub_() {
         '"Conectar el robot de GitHub". Mientras tanto, la Mac sigue de respaldo.', ''); } catch (x) {}
     }
   }
+}
+
+// Ya está la posición de cierre de hoy: un archivo del día generado después de las 17 h (la Mac o una corrida anterior).
+// Una corrida pedida durante la rueda (menú o a mano) deja el archivo del día, pero no reemplaza la de cierre.
+function cierreHecho_(hoy) {
+  const carpeta = carpetaNasini_(), x = carpeta && archivosNasini_(carpeta).find(f => f.fecha === hoy);
+  if (!x) return false;
+  try { const g = String(JSON.parse(x.file.getBlob().getDataAsString('UTF-8')).generado || ''); return !g || +g.slice(11, 13) >= 17; }
+  catch (e) { return true; }
 }
 
 function dispararRobot_(hoy, manual) {
