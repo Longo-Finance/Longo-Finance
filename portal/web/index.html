@@ -37,7 +37,9 @@
   .sube { color: var(--sube); } .baja { color: var(--baja); }
   .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
   .alerta { color: #a15c00; }
-  .selector { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e6ebf1; padding: 4px; border-radius: 10px; margin: 14px 0 0; }
+  .controles { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin: 14px 0 0; }
+  .selector { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e6ebf1; padding: 4px; border-radius: 10px; }
+  .selector.moneda { margin-left: auto; }
   .selector button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--suave); padding: 7px 14px; border-radius: 7px; cursor: pointer; }
   .selector button[aria-selected="true"] { background: #fff; color: var(--azul); box-shadow: 0 1px 2px rgba(15,42,68,.15); }
   tr.ir { cursor: pointer; } tr.ir:hover td { background: #f7f9fb; }
@@ -132,9 +134,14 @@
 
   // ---------- formato
   const nf = (v, d) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('es-AR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
-  const ars = v => v == null ? '—' : (v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
+  // Moneda de la vista: en "USD" los importes en pesos se muestran en dólares al MEP del día.
+  let moneda = (function () { try { return localStorage.getItem('lf_moneda') === 'USD' ? 'USD' : 'ARS'; } catch (e) { return 'ARS'; } })(), MEP = null;
+  const enUSD = () => moneda === 'USD' && MEP > 0;
+  const pesos = v => v == null ? '—' : (v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
   const usd = v => v == null ? '—' : (v < 0 ? '−' : '') + 'US$ ' + nf(Math.abs(v));
-  const sig = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
+  const sigP = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
+  const ars = v => v == null ? '—' : enUSD() ? usd(v / MEP) : pesos(v);
+  const sig = v => v == null ? '—' : enUSD() ? sigU(v / MEP) : sigP(v);
   const pct = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + nf(Math.abs(v), 2) + '%';
   const cls = v => v > 0 ? 'sube' : v < 0 ? 'baja' : '';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -169,6 +176,7 @@
 
   // ---------- página
   function dibujar() {
+    MEP = (grupo ? grupo.cuentas[0] : datos).mep;
     document.getElementById('cta').innerHTML = grupo ? 'Cuentas comitentes<br><b style="color:#fff">' + grupo.cuentas.map(c => esc(c.cuenta)).join(' · ') + '</b>'
       : 'Cuenta comitente<br><b style="color:#fff">' + esc(datos.cuenta) + '</b>';
     if (grupo && cuentaSel === 'todas') return dibujarTodas();
@@ -176,21 +184,30 @@
     dibujarCuenta(datos);
   }
   function selector() {
-    if (!grupo) return '';
+    const mon = '<div class="selector moneda" role="tablist" aria-label="Moneda">' + [['ARS', 'Pesos'], ['USD', 'Dólares MEP']]
+      .map(x => '<button data-m="' + x[0] + '" aria-selected="' + (moneda === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
+    if (!grupo) return '<div class="controles">' + mon + '</div>';
+    return '<div class="controles">' + cuentasSel() + mon + '</div>';
+  }
+  function cuentasSel() {
     return '<div class="selector" role="tablist">' + [['todas', 'Todas las cuentas']].concat(grupo.cuentas.map(c => [c.cuenta, 'Cuenta ' + c.cuenta]))
       .map(x => '<button data-c="' + esc(x[0]) + '" aria-selected="' + (cuentaSel === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
   }
-  function enlazarSelector() { app.querySelectorAll('.selector button, [data-ir]').forEach(b => b.onclick = () => { cuentaSel = b.dataset.c || b.dataset.ir; dibujar(); window.scrollTo(0, 0); }); }
+  function enlazarSelector() {
+    app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { moneda = b.dataset.m; try { localStorage.setItem('lf_moneda', moneda); } catch (e) {} dibujar(); });
+    app.querySelectorAll('.selector button[data-c], [data-ir]').forEach(b => b.onclick = () => { cuentaSel = b.dataset.c || b.dataset.ir; dibujar(); window.scrollTo(0, 0); });
+  }
   function filaKpis(k, tna) {
     return '<div class="kpis">' +
-      kpi('Total general', ars(k.totalARS), usd(k.totalUSD) + ' al dólar MEP', 'prin') +
+      kpi('Total general', enUSD() ? usd(k.totalUSD) : pesos(k.totalARS), enUSD() ? pesos(k.totalARS) + ' en pesos' : usd(k.totalUSD) + ' al dólar MEP', 'prin') +
       kpi('Variación del día', '<span class="' + cls(k.varHoy) + '">' + sig(k.varHoy) + '</span>', '<span class="' + cls(k.varPct) + '">' + pct(k.varPct) + '</span> sobre la cartera') +
-      kpi('Resultado en pesos', k.plARS == null ? '—' : '<span class="' + cls(k.plARS) + '">' + sig(k.plARS) + '</span>', k.plARSPct != null ? '<span class="' + cls(k.plARSPct) + '">' + pct(k.plARSPct) + '</span> · activos en pesos' : 'sin activos en pesos') +
+      kpi('Resultado en pesos', k.plARS == null ? '—' : '<span class="' + cls(k.plARS) + '">' + sigP(k.plARS) + '</span>', k.plARSPct != null ? '<span class="' + cls(k.plARSPct) + '">' + pct(k.plARSPct) + '</span> · activos en pesos' : 'sin activos en pesos') +
       kpi('Resultado en dólares', k.plUSD == null ? '—' : '<span class="' + cls(k.plUSD) + '">' + sigU(k.plUSD) + '</span>', k.plUSDPct != null ? '<span class="' + cls(k.plUSDPct) + '">' + pct(k.plUSDPct) + '</span> · activos en dólares' : 'sin activos en dólares') +
       '</div><div class="kpis chico">' +
       kpi('Cartera (sin caución)', ars(k.cartera), 'títulos, fondos y cheques') +
       kpi('Caución tomada', k.caucionARS || k.caucionUSD ? '<span class="baja">' + [k.caucionARS ? '−' + ars(k.caucionARS) : '', k.caucionUSD ? '−' + usd(k.caucionUSD) : ''].filter(Boolean).join(' · ') + '</span>' : '—', tna ? 'tasa de mercado ' + nf(tna, 2) + '% TNA' : 'sin caución') +
-      kpi('Dinero en cuenta', ars(k.dineroARS), k.dineroUSD ? usd(k.dineroUSD) : 'en pesos') +
+      (enUSD() ? kpi('Dinero en cuenta', usd((k.dineroARS || 0) / MEP + (k.dineroUSD || 0)), k.dineroARS ? 'incluye ' + pesos(k.dineroARS) + ' en pesos' : 'en dólares')
+        : kpi('Dinero en cuenta', pesos(k.dineroARS), k.dineroUSD ? 'y ' + usd(k.dineroUSD) + ' en dólares' : 'en pesos')) +
       kpi('Cheques a acreditar', k.cheques ? ars(k.cheques) : '—', k.nCheques ? k.nCheques + ' cheque' + (k.nCheques > 1 ? 's' : '') : 'sin cheques pendientes') +
       '</div>';
   }
@@ -213,9 +230,9 @@
     h += '<div class="card"><h2>Sus cuentas <small>elija una para ver tenencias, caución e informes</small></h2><table><thead><tr><th>Cuenta</th><th>Total general</th><th>Hoy</th>' +
       '<th class="oc">Resultado en pesos</th><th class="oc">Resultado en dólares</th><th class="oc">Uso de la garantía</th><th></th></tr></thead><tbody>' +
       cs.map(c => { const x = c.kpis || {}, u = c.caucion && c.caucion.uso;
-        return '<tr class="ir" data-ir="' + esc(c.cuenta) + '"><td class="tk">' + esc(c.cuenta) + '</td><td>' + ars(x.totalARS) + '<span class="nm" style="text-align:right;max-width:none">' + usd(x.totalUSD) + '</span></td>' +
+        return '<tr class="ir" data-ir="' + esc(c.cuenta) + '"><td class="tk">' + esc(c.cuenta) + '</td><td>' + (enUSD() ? usd(x.totalUSD) : pesos(x.totalARS)) + '<span class="nm" style="text-align:right;max-width:none">' + (enUSD() ? pesos(x.totalARS) : usd(x.totalUSD)) + '</span></td>' +
           '<td class="' + cls(x.varHoy) + '">' + sig(x.varHoy) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.varPct) + '</span></td>' +
-          '<td class="oc ' + cls(x.plARS) + '">' + (x.plARS == null ? '—' : sig(x.plARS)) + '</td><td class="oc ' + cls(x.plUSD) + '">' + (x.plUSD == null ? '—' : sigU(x.plUSD)) + '</td>' +
+          '<td class="oc ' + cls(x.plARS) + '">' + (x.plARS == null ? '—' : sigP(x.plARS)) + '</td><td class="oc ' + cls(x.plUSD) + '">' + (x.plUSD == null ? '—' : sigU(x.plUSD)) + '</td>' +
           '<td class="oc">' + (u == null ? '—' : '<span class="' + (u >= 100 ? 'baja' : u >= 95 ? 'alerta' : 'sube') + '">' + nf(u, 2) + '%</span>') + '</td><td class="flecha">›</td></tr>'; }).join('') +
       '</tbody></table></div>';
     const ten = [].concat.apply([], cs.map(c => c.tenencias || []));
