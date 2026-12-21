@@ -11,7 +11,7 @@
  * Nunca incluye datos de otras cuentas ni el total de las carteras.
  */
 
-const PORTAL_URL = 'https://longo-finance.github.io/longo-finance/';   // se puede cambiar con la propiedad PORTAL_URL
+const PORTAL_URL = 'https://longo-finance.github.io/Longo-Finance/';   // se puede cambiar con la propiedad PORTAL_URL
 const PORTAL_HOJA = 'Portal';
 const CLIENTES_ENC = ['Cuenta', 'Cliente', 'Código', 'Activo', 'Link'];
 const PORTAL_MERCADOS_PRE = ['Futuro S&P 500', 'Futuro Nasdaq 100', 'Bono del Tesoro EE.UU. 10 años (%)', 'Petróleo WTI', 'Oro'];

@@ -201,7 +201,7 @@ minutos, sin pasar por el menú de la planilla. Si el semanal se vuelve a genera
 Cada cliente entra con un **link personal** a una página con su cartera en vivo y los informes premarket y postmarket,
 recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
 
-- `portal/web/` — la página (GitHub Pages): https://longo-finance.github.io/longo-finance/
+- `portal/web/` — la página (GitHub Pages): https://longo-finance.github.io/Longo-Finance/
 - `portal/apps-script/` — proyecto de Apps Script aparte, "Portal clientes": corre con la cuenta del dueño y devuelve solo
   los datos de la cuenta del link.
 - `apps-script/Portal.gs` — en la planilla, arma cada 15 minutos (y al generar un informe) la foto de cada cliente en la
