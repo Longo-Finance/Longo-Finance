@@ -103,7 +103,7 @@ function actualizarPrecios() {   // la llama el disparador
 
 // Pedidos puntuales desde el repositorio: para generar un informe ya, sin pasar por el menú, se cambia el valor de su clave
 // (por ejemplo, la fecha del pedido). El disparador de precios lo ve en menos de 15 minutos y lo corre una sola vez.
-const PEDIDOS = { semanal: '2026-12-20b' };
+const PEDIDOS = { semanal: '2026-12-20c' };
 function pedidosPendientes_() {
   const P = PropertiesService.getScriptProperties();
   const tareas = { semanal: () => generarInforme_('semanal', true), premarket: () => generarInforme_('premarket', true),
@@ -586,8 +586,8 @@ function macro_() {
   for (let i = 0; i < 3 && !Object.keys(m).length; i++) {   // TradingView a veces rechaza un pedido suelto: hasta tres intentos
     if (i) Utilities.sleep(4000);
     m = tvScan_(MACRO.map(x => x[0]), ['close', 'change', 'Perf.W', 'Perf.1M']);
-    if (!Object.keys(m).length) m = tvScan_(MACRO.map(x => x[0]), ['close', 'change']);   // por si rechaza las columnas de rendimiento
   }
+  if (!Object.keys(m).length) m = tvScan_(MACRO.map(x => x[0]), ['close', 'change']);   // por si rechaza las columnas de rendimiento
   const n_ = v => typeof v === 'number' && isFinite(v) ? v : null;
   return MACRO.map(([s, n, g]) => ({ nombre: n, grupo: g, valor: m[s] ? m[s].close : null, var: m[s] ? m[s].change : null,
     sem: m[s] ? n_(m[s]['Perf.W']) : null, mes: m[s] ? n_(m[s]['Perf.1M']) : null }));
