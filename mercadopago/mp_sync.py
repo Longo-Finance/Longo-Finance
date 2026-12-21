@@ -86,22 +86,63 @@ def payments(since, until):
             return out
 
 
-def release_report(since, until):
-    """Genera el reporte de movimientos de dinero disponible y devuelve sus filas."""
-    before = {x.get("file_name") for x in json.loads(get("/v1/account/release_report/list"))}
+def _utc(s):
+    return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+
+
+def _report_for(b, e):
+    """Busca un reporte ya generado que cubra [b, e]; el más angosto y más nuevo."""
+    best = None
+    for x in json.loads(get("/v1/account/release_report/list")):
+        fn = x.get("file_name")
+        st = str(x.get("status", "enabled")).lower()
+        if not fn or st not in ("enabled", "processed", "ready", ""):
+            continue
+        try:
+            xb, xe = _utc(x["begin_date"]), _utc(x["end_date"])
+        except (KeyError, ValueError):
+            continue
+        if xb <= b and xe >= e:
+            k = (xe - xb, -_utc(x.get("date_created", x["begin_date"])).timestamp())
+            if best is None or k < best[0]:
+                best = (k, fn, xb, xe)
+    return best
+
+
+def release_report(since, until, wait_min=50):
+    """Filas del reporte de movimientos de dinero disponible del período.
+
+    Usa un reporte ya generado si alguno cubre el período (Mercado Pago no
+    vuelve a generar uno igual). Si no hay, lo pide y espera hasta wait_min
+    minutos: a veces Mercado Pago tarda cerca de una hora en generarlo.
+    """
     b = dt.datetime.fromisoformat(since + "T00:00:00-03:00").astimezone(dt.timezone.utc)
     e = dt.datetime.fromisoformat(until + "T23:59:59-03:00").astimezone(dt.timezone.utc)
-    post("/v1/account/release_report", {"begin_date": b.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                         "end_date": e.strftime("%Y-%m-%dT%H:%M:%SZ")})
-    want_b = b.strftime("%Y-%m-%dT%H:%M")
-    for _ in range(60):  # hasta ~10 minutos
-        time.sleep(10)
-        for x in json.loads(get("/v1/account/release_report/list")):
-            fn = x.get("file_name")
-            if fn and fn not in before and str(x.get("begin_date", "")).startswith(want_b):
-                body = get("/v1/account/release_report/" + urllib.parse.quote(fn))
-                return list(csv.DictReader(io.StringIO(body), delimiter=";"))
-    raise RuntimeError("Mercado Pago no terminó de generar el reporte a tiempo")
+    rep = _report_for(b, e)
+    if not rep:
+        post("/v1/account/release_report", {"begin_date": b.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                             "end_date": e.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        print(f"Reporte pedido a Mercado Pago ({since} a {until}); esperando hasta "
+              f"{wait_min} minutos...", file=sys.stderr, flush=True)
+        t_end = time.time() + wait_min * 60
+        while not rep and time.time() < t_end:
+            time.sleep(30)
+            rep = _report_for(b, e)
+    if not rep:
+        raise SystemExit(f"PENDIENTE: Mercado Pago todavía no generó el reporte del {since} al "
+                         f"{until}. Ya quedó pedido: volvé a correr el plan más tarde y lo va a "
+                         "usar sin pedir otro. El tablero no se tocó.")
+    _, fn, xb, xe = rep
+    body = get("/v1/account/release_report/" + urllib.parse.quote(fn))
+    rows = list(csv.DictReader(io.StringIO(body), delimiter=";"))
+    if xb < b or xe > e:  # el reporte cubre más días: quedarse con los del período
+        def inside(r):
+            try:
+                return b <= _utc(r.get("DATE", "")) <= e
+            except ValueError:
+                return False
+        rows = [r for r in rows if inside(r)]
+    return rows
 
 
 _nick_cache = {}
@@ -125,11 +166,11 @@ def num(s):
         return 0.0
 
 
-def movements(since, until):
+def movements(since, until, wait_min=50):
     """Movimientos reales de la cuenta (sin pases a reservas), uno por operación."""
     my = me()
+    rows = release_report(since, until, wait_min)
     P = {str(p["id"]): p for p in payments(since, until)}
-    rows = release_report(since, until)
     seen, out = set(), []
     for r in rows:
         desc = r.get("DESCRIPTION", "")
@@ -214,7 +255,7 @@ def classify(m, reglas):
     return None
 
 
-def plan(tx_path, cfg_path, out_path, until=None):
+def plan(tx_path, cfg_path, out_path, until=None, wait_min=50):
     tx = load_dump(tx_path)
     cfg = load_dump(cfg_path)
     mpdoc = cfg.get("mp")
@@ -231,7 +272,7 @@ def plan(tx_path, cfg_path, out_path, until=None):
         print(result["msg"])
         return
 
-    movs = movements(since, until)
+    movs = movements(since, until, wait_min)
     vistos = set(st.get("vistos", []))
     reglas = st.get("reglas", {})
     bandeja = list(st.get("bandeja", []))
@@ -320,12 +361,14 @@ def main():
     p.add_argument("--cfg", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--until", help="último día a incluir (por defecto, ayer)")
+    p.add_argument("--wait", type=int, default=50,
+                   help="minutos máximos de espera del reporte de Mercado Pago (por defecto 50)")
     m = sub.add_parser("movs", help="solo lista los movimientos de un período")
     m.add_argument("since")
     m.add_argument("until")
     a = ap.parse_args()
     if a.cmd == "plan":
-        plan(a.tx, a.cfg, a.out, a.until)
+        plan(a.tx, a.cfg, a.out, a.until, a.wait)
     else:
         json.dump(movements(a.since, a.until), sys.stdout, ensure_ascii=False, indent=1)
 
