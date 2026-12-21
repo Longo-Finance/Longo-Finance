@@ -42,10 +42,13 @@ jobs:
         run: clasp push --force
 
       - name: Publicar nueva versión (mismo link)
-        if: ${{ vars.DEPLOYMENT_ID_PORTAL != '' }}
         env:
           DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID_PORTAL }}
-        run: clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "$(git log -1 --pretty=%s | cut -c1-90)"
+        run: |
+          # Sin la variable, usa el ID que figura en portal/web/config.js.
+          ID="${DEPLOYMENT_ID:-$(grep -o 'macros/s/[A-Za-z0-9_-]*' portal/web/config.js | cut -d/ -f3)}"
+          if [ -z "$ID" ]; then echo "::warning::Todavía no hay implementación del portal: se subió el código sin publicar versión."; exit 0; fi
+          clasp deploy --deploymentId "$ID" --description "$(git log -1 --pretty=%s | cut -c1-90)"
 
   # Página del portal en GitHub Pages (Settings → Pages → Source: GitHub Actions).
   pagina:
@@ -66,9 +69,7 @@ jobs:
         run: |
           if [ -n "$DEPLOYMENT_ID" ]; then
             printf "window.PORTAL_API = 'https://script.google.com/macros/s/%s/exec';\n" "$DEPLOYMENT_ID" > portal/web/config.js
-          else
-            echo "::warning::Falta la variable DEPLOYMENT_ID_PORTAL: la página se publica en modo 'en preparación'."
-          fi
+          fi   # sin la variable queda la dirección de portal/web/config.js
 
       - uses: actions/configure-pages@v5
 

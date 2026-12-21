@@ -218,7 +218,8 @@ recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
 4. GitHub → **Actions → Publicar portal de clientes → Run workflow** (sube el código del portal).
 5. En el proyecto "Portal clientes": elegir la función `probar` y **Ejecutar**; aceptar los permisos.
 6. **Implementar → Nueva implementación** → tipo **App web**, *Ejecutar como*: **Yo**, *Quién tiene acceso*:
-   **Cualquier usuario**. Copiar el **ID de implementación** y cargarlo en GitHub como variable `DEPLOYMENT_ID_PORTAL`.
+   **Cualquier usuario**. El **ID de implementación** va en `portal/web/config.js` (o en la variable de GitHub
+   `DEPLOYMENT_ID_PORTAL`, que tiene prioridad).
 7. Volver a correr **Publicar portal de clientes** (la página ya sabe de dónde leer los datos).
 8. En la planilla (recargarla): **Carteras → Portal de clientes: generar links**. Cada link queda en la hoja `Clientes`.
 
