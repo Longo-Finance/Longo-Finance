@@ -95,9 +95,25 @@ function estado_(ss, msg) { cfg_(ss).getRange(CFG.estado).setValue(Utilities.for
 // ================================================================ precios
 function actualizarPrecios() {   // la llama el disparador
   sincronizarDisparadores_(); try { hojaBalances_(SpreadsheetApp.getActive()); } catch (e) { /* sin acceso */ } try { registrarFueraDeRueda_(); } catch (e) { console.warn('Fuera de la rueda: ' + e.message); } robotGitHub_(); cargarNasiniPendiente_(); actualizarPrecios_(false);
+  try { pedidosPendientes_(); } catch (e) { console.warn('Pedidos: ' + e.message); }
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
+}
+
+// Pedidos puntuales desde el repositorio: para generar un informe ya, sin pasar por el menú, se cambia el valor de su clave
+// (por ejemplo, la fecha del pedido). El disparador de precios lo ve en menos de 15 minutos y lo corre una sola vez.
+const PEDIDOS = { semanal: '2026-12-20' };
+function pedidosPendientes_() {
+  const P = PropertiesService.getScriptProperties();
+  const tareas = { semanal: () => generarInforme_('semanal', true), premarket: () => generarInforme_('premarket', true),
+    postmarket: () => generarInforme_('postmarket', true), oportunidades: () => oportunidadesAuto_(true) };
+  Object.keys(PEDIDOS).forEach(k => {
+    const clave = 'PEDIDO_' + k;
+    if (!tareas[k] || P.getProperty(clave) === PEDIDOS[k]) return;
+    P.setProperty(clave, PEDIDOS[k]);   // antes de correr: si falla, no se repite cada 15 minutos
+    try { console.log('Pedido ' + k + ': ' + tareas[k]()); } catch (e) { console.warn('Pedido ' + k + ': ' + e.message); }
+  });
 }
 
 function enHorario_() {
@@ -439,9 +455,10 @@ function guardarInforme_(ss, tipo, inf) {
     const i = tipos.indexOf(tipo);
     if (i >= 0) { sh.getRange(i + 2, 1, 1, 4).setValues([fila]); return; }   // se sobrescribe
   }
-  if (tipo === 'semanal' && n > 0) {   // si se regenera la misma semana, reemplaza
-    const v = sh.getRange(2, 1, n, 2).getValues();
-    const i = v.findIndex(r => r[0] === 'semanal' && r[1] === inf.fecha);
+  if (tipo === 'semanal' && n > 0) {   // si se regenera la misma semana (mismo día o mismo cierre), reemplaza
+    const v = sh.getRange(2, 1, n, 4).getValues(), hasta = inf.periodo && inf.periodo.hasta;
+    const mismoCierre = r => { try { return !!hasta && JSON.parse(r[3]).periodo.hasta === hasta; } catch (e) { return false; } };
+    const i = v.findIndex(r => r[0] === 'semanal' && (r[1] === inf.fecha || mismoCierre(r)));
     if (i >= 0) { sh.getRange(i + 2, 1, 1, 4).setValues([fila]); return; }
   }
   sh.insertRowAfter(1);

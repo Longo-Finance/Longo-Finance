@@ -185,6 +185,12 @@ Nasini que lo incluye. **Carteras → Cargar posiciones de Nasini ahora** vuelve
 los disparadores no corren (tampoco los precios): apenas se publique, abrir la planilla → **Carteras → Cargar posiciones de
 Nasini ahora** → aceptar el permiso con la cuenta dueña de la planilla.
 
+## Pedidos puntuales (generar un informe ya)
+
+En `apps-script/Codigo.gs`, `PEDIDOS` tiene una clave por informe (`semanal`, `premarket`, `postmarket`, `oportunidades`). Al
+cambiar su valor (por ejemplo, la fecha del pedido) y publicar, el disparador de precios lo genera una sola vez en menos de 15
+minutos, sin pasar por el menú de la planilla. Si el semanal se vuelve a generar con el mismo cierre, reemplaza al anterior.
+
 ## Notas
 - La planilla, los disparadores y los permisos de Google no se tocan con la publicación: solo cambia el código.
 - Los disparadores se actualizan solos: si el código cambia horarios (constante `VERSION_DISPARADORES` en `Codigo.gs`),
