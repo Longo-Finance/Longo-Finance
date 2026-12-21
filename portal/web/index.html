@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f2a44">
+<title>Longo Finance · Mi cartera</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f2a44'/%3E%3Ctext x='16' y='22' font-family='Georgia,serif' font-size='17' font-weight='700' fill='%23c9a45c' text-anchor='middle'%3ELF%3C/text%3E%3C/svg%3E">
+<script src="config.js"></script>
+<style>
+  :root {
+    --azul: #0f2a44; --azul-2: #1d4269; --oro: #c9a45c; --fondo: #f4f6f9; --tarjeta: #ffffff; --texto: #17212b; --suave: #5f6c7b;
+    --linea: #e3e8ee; --sube: #157a4a; --baja: #b42318; --sube-f: #e7f5ee; --baja-f: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--fondo); color: var(--texto); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  header { background: var(--azul); color: #fff; }
+  .barra { max-width: 1040px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .marca { display: flex; align-items: center; gap: 10px; font-family: Georgia, "Times New Roman", serif; font-size: 19px; letter-spacing: .4px; }
+  .marca b { color: var(--oro); font-weight: 700; }
+  .logo { width: 30px; height: 30px; border-radius: 7px; background: var(--oro); color: var(--azul); display: grid; place-items: center; font: 700 14px Georgia, serif; }
+  .cta { font-size: 13px; color: #c8d3df; text-align: right; }
+  main { max-width: 1040px; margin: 0 auto; padding: 22px 20px 40px; }
+  h1 { font-size: 22px; margin: 0 0 2px; font-weight: 650; }
+  .sub { color: var(--suave); font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 20px; }
+  .kpi { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 12px; padding: 14px 16px; }
+  .kpi .et { font-size: 12px; color: var(--suave); text-transform: uppercase; letter-spacing: .5px; }
+  .kpi .v { font-size: 22px; font-weight: 650; margin-top: 4px; white-space: nowrap; }
+  .kpi .d { font-size: 13px; color: var(--suave); margin-top: 2px; }
+  .kpi.prin { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .kpi.prin .et, .kpi.prin .d { color: #b9c7d6; }
+  .sube { color: var(--sube); } .baja { color: var(--baja); }
+  .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
+  nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--linea); margin-bottom: 16px; overflow-x: auto; }
+  nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; font: inherit; font-weight: 600; color: var(--suave); cursor: pointer; white-space: nowrap; }
+  nav.tabs button[aria-selected="true"] { color: var(--azul); border-bottom-color: var(--oro); }
+  nav.tabs small { font-weight: 400; color: var(--suave); margin-left: 4px; }
+  .card { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: var(--azul); }
+  .card h2 small { font-weight: 400; color: var(--suave); }
+  .grupo { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 4px; }
+  .grupo h3 { font-size: 14px; margin: 0; color: var(--azul); }
+  .grupo span { font-size: 13px; color: var(--suave); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: right; font-size: 11.5px; font-weight: 600; color: var(--suave); text-transform: uppercase; letter-spacing: .4px; padding: 6px 8px; border-bottom: 1px solid var(--linea); }
+  td { text-align: right; padding: 9px 8px; border-bottom: 1px solid #f0f3f6; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  th:last-child, td:last-child { padding-right: 0; }
+  tr:last-child td { border-bottom: 0; }
+  .tk { font-weight: 650; }
+  .nm { display: block; font-size: 12px; color: var(--suave); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .chip { border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px; }
+  .chip .et { font-size: 12px; color: var(--suave); }
+  .chip .v { font-weight: 650; font-size: 16px; }
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .lista { list-style: none; margin: 0; padding: 0; }
+  .lista li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0f3f6; }
+  .lista li:last-child { border-bottom: 0; }
+  .destacado { font-size: 26px; font-weight: 700; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .pill.sube { background: var(--sube-f); } .pill.baja { background: var(--baja-f); }
+  .vacio { color: var(--suave); font-size: 14px; }
+  .aviso { background: #fff8e8; border: 1px solid #f0dfb5; color: #6b5310; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
+  .centro { max-width: 460px; margin: 60px auto; text-align: center; }
+  .centro .card { padding: 28px; }
+  footer { max-width: 1040px; margin: 0 auto; padding: 0 20px 30px; color: var(--suave); font-size: 12px; }
+  .esq { background: linear-gradient(90deg, #e9edf2, #f5f7fa, #e9edf2); background-size: 200% 100%; animation: brillo 1.4s infinite; border-radius: 8px; }
+  @keyframes brillo { to { background-position: -200% 0; } }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .kpi .v { font-size: 18px; }
+    .dos { grid-template-columns: 1fr; }
+    .oc { display: none; }
+    nav.tabs button { padding: 10px 9px; font-size: 14px; }
+    nav.tabs small { display: none; }
+    .nm { max-width: 150px; }
+    main { padding: 16px 14px 30px; }
+  }
+</style>
+</head>
+<body>
+<header><div class="barra">
+  <div class="marca"><div class="logo">LF</div><span>Longo <b>Finance</b></span></div>
+  <div class="cta" id="cta"></div>
+</div></header>
+
+<main id="app">
+  <div class="esq" style="height:28px;width:240px"></div>
+  <div class="kpis"><div class="esq" style="height:86px"></div><div class="esq" style="height:86px"></div><div class="esq" style="height:86px"></div><div class="esq" style="height:86px"></div></div>
+  <div class="esq" style="height:320px"></div>
+</main>
+
+<footer id="pie" hidden>
+  Valores estimados con precios de mercado, a título informativo. Los saldos y tenencias oficiales son los que informa el agente de liquidación y compensación.
+  Los informes no constituyen una recomendación de inversión.
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  const API = window.PORTAL_API || '';
+  const CODIGO = (location.hash || '').replace(/^#/, '').trim();
+  const ORDEN = ['Acciones', 'CEDEARs', 'Bonos', 'ONs', 'Letras', 'FCI', 'Cauciones'];
+  const app = document.getElementById('app');
+  let datos = null, pestana = 'cartera', ultimaCarga = 0;
+
+  // ---------- formato
+  const nf = (v, d) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('es-AR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
+  const ars = v => v == null ? '—' : (v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
+  const usd = v => v == null ? '—' : (v < 0 ? '−' : '') + 'US$ ' + nf(Math.abs(v));
+  const sig = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + '$ ' + nf(Math.abs(v));
+  const pct = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + nf(Math.abs(v), 2) + '%';
+  const cls = v => v > 0 ? 'sube' : v < 0 ? 'baja' : '';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const hora = ms => ms ? new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' }) : '';
+  const fechaMs = ms => ms ? new Date(ms).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
+  const fechaK = k => k ? k.slice(8, 10) + '/' + k.slice(5, 7) : '';
+  const hoyK = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const diaK = k => k ? DIAS[new Date(k + 'T12:00:00Z').getUTCDay()] + ' ' + fechaK(k) : '';
+  const precio = (v, mon) => v == null ? '—' : (mon === 'USD' ? 'US$ ' : '$ ') + nf(v, v < 100 ? 2 : v < 10000 ? 2 : 0);
+
+  // ---------- pantallas simples
+  function mensaje(titulo, texto) {
+    app.innerHTML = '<div class="centro"><div class="card"><h1>' + esc(titulo) + '</h1><p class="sub" style="font-size:14px">' + esc(texto) + '</p></div></div>';
+  }
+
+  // ---------- carga
+  async function cargar() {
+    if (!CODIGO) return mensaje('Bienvenido', 'Para ver su cartera, ingrese con el link personal que le envió su asesor.');
+    if (!API) return mensaje('Portal en preparación', 'El portal de clientes estará disponible en breve.');
+    try {
+      const r = await fetch(API + '?c=' + encodeURIComponent(CODIGO), { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) { if (!datos) mensaje('No pudimos mostrar su cartera', d.error || 'Vuelva a intentar en unos minutos.'); return; }
+      datos = d; ultimaCarga = Date.now(); dibujar();
+    } catch (e) {
+      if (!datos) mensaje('Sin conexión', 'No pudimos obtener sus datos. Revise su conexión y vuelva a intentar.');
+    }
+  }
+
+  // ---------- página
+  function dibujar() {
+    const d = datos, r = d.resumen || {}, mep = d.mep;
+    document.getElementById('cta').innerHTML = 'Cuenta comitente<br><b style="color:#fff">' + esc(d.cuenta) + '</b>';
+    document.getElementById('pie').hidden = false;
+    const nombre = (d.cliente || '').trim();
+    const pre = d.pre, post = d.post;
+    let h = '<h1>' + (nombre ? esc(nombre) : 'Su cartera') + '</h1>' +
+      '<div class="sub">Precios al ' + fechaMs(d.actualizado) + ' a las ' + hora(d.actualizado) + ' · se actualizan cada 15 minutos durante la rueda</div>';
+    h += '<div class="kpis">' +
+      kpi('Valor de la cartera', ars(r.cartera), mep ? '≈ ' + usd(r.cartera / mep) + ' al MEP ' + nf(mep) : '', 'prin') +
+      kpi('Resultado de hoy', '<span class="' + cls(r.varHoy) + '">' + sig(r.varHoy) + '</span>', '<span class="' + cls(r.varPct) + '">' + pct(r.varPct) + '</span>') +
+      kpi('Resultado acumulado', '<span class="' + cls(r.pnl) + '">' + sig(r.pnl) + '</span>', r.pnlPct != null ? '<span class="' + cls(r.pnlPct) + '">' + pct(r.pnlPct) + '</span> sobre lo invertido' : '') +
+      kpi('Disponible', ars(d.dinero && d.dinero.ars), d.dinero && d.dinero.usd ? usd(d.dinero.usd) : 'en pesos') +
+      '</div>';
+    h += '<nav class="tabs" role="tablist">' +
+      tab('cartera', 'Cartera', '') + tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') + '</nav>';
+    h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : vistaCartera(d)) + '</section>';
+    app.innerHTML = h;
+    app.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { pestana = b.dataset.t; dibujar(); });
+  }
+  const kpi = (et, v, d, c) => '<div class="kpi ' + (c || '') + '"><div class="et">' + et + '</div><div class="v">' + v + '</div><div class="d">' + (d || '&nbsp;') + '</div></div>';
+  const tab = (id, et, f) => '<button role="tab" data-t="' + id + '" aria-selected="' + (pestana === id) + '">' + et + (f ? '<small>' + f + '</small>' : '') + '</button>';
+
+  function vistaCartera(d) {
+    const ten = d.tenencias || [];
+    if (!ten.length) return '<div class="card vacio">No hay tenencias para mostrar.</div>';
+    const total = ten.reduce((s, x) => s + (x.valor || 0), 0);
+    const grupos = {};
+    ten.forEach(x => (grupos[x.clase || 'Otros'] = grupos[x.clase || 'Otros'] || []).push(x));
+    const claves = Object.keys(grupos).sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99));
+    return claves.map(k => {
+      const l = grupos[k], sub = l.reduce((s, x) => s + (x.valor || 0), 0), hoy = l.reduce((s, x) => s + (x.hoy || 0), 0);
+      return '<div class="card"><div class="grupo"><h3>' + esc(k) + '</h3><span>' + ars(sub) + ' · ' + nf(total ? sub / total * 100 : 0, 1) + '% · hoy <b class="' + cls(hoy) + '">' + sig(hoy) + '</b></span></div>' +
+        '<table><thead><tr><th>Especie</th><th class="oc">Cantidad</th><th class="oc">Precio</th><th>Hoy</th><th>Valor</th><th class="oc">Resultado</th></tr></thead><tbody>' +
+        l.map(x => '<tr><td><span class="tk">' + esc(x.t) + '</span><span class="nm">' + esc(x.n) + '</span></td>' +
+          '<td class="oc">' + nf(x.cant) + '</td><td class="oc">' + precio(x.precio, x.mon) + '</td>' +
+          '<td class="' + cls(x.var) + '">' + pct(x.var) + '</td><td>' + ars(x.valor) + '</td>' +
+          '<td class="oc ' + cls(x.res) + '">' + (x.res == null ? '—' : sig(x.res) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.resPct) + '</span>') + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    }).join('');
+  }
+
+  function encabezado(inf, titulo) {
+    const viejo = inf.fecha !== hoyK();
+    return '<div class="sub" style="margin-bottom:12px">' + titulo + ' del ' + diaK(inf.fecha) + ', elaborado a las ' + hora(inf.generado) + '</div>' +
+      (viejo ? '<div class="aviso">Es el último informe disponible. El de hoy se publica ' + (titulo.indexOf('apertura') >= 0 ? 'entre las 8 y las 11:30.' : 'después del cierre, entre las 18 y las 20.') + '</div>' : '');
+  }
+  function argentina(inf, conAnterior) {
+    const ch = [];
+    if (inf.merval && inf.merval.valor) ch.push(chip('Merval', nf(inf.merval.valor), inf.merval.var));
+    if (inf.riesgo && inf.riesgo.valor) {
+      const dif = conAnterior && inf.riesgoAnterior ? inf.riesgo.valor - inf.riesgoAnterior : null;
+      ch.push('<div class="chip"><div class="et">Riesgo país</div><div class="v">' + nf(inf.riesgo.valor) + ' pb</div>' +
+        (dif != null ? '<div class="' + cls(-dif) + '" style="font-size:13px">' + (dif > 0 ? '+' : dif < 0 ? '−' : '') + nf(Math.abs(dif)) + ' pb</div>' : '') + '</div>');
+    }
+    (inf.dolares || []).forEach(x => ch.push('<div class="chip"><div class="et">Dólar ' + esc(x.nombre === 'Contado con liquidación' ? 'CCL' : x.nombre) + '</div><div class="v">$ ' + nf(x.venta, 2) + '</div></div>'));
+    return ch.length ? '<div class="card"><h2>Argentina</h2><div class="chips">' + ch.join('') + '</div></div>' : '';
+  }
+  const chip = (et, v, vr) => '<div class="chip"><div class="et">' + esc(et) + '</div><div class="v">' + v + '</div>' + (vr != null ? '<div class="' + cls(vr) + '" style="font-size:13px">' + pct(vr) + '</div>' : '') + '</div>';
+  function mercados(lista, titulo) {
+    return lista && lista.length ? '<div class="card"><h2>' + titulo + '</h2><div class="chips">' +
+      lista.map(m => chip(m.nombre.replace(' (%)', ''), nf(m.valor, m.valor < 100 ? 2 : 0) + (/\(%\)/.test(m.nombre) ? '%' : ''), m.var)).join('') + '</div></div>' : '';
+  }
+  function cheques(l, titulo) {
+    return l && l.length ? '<div class="card"><h2>' + titulo + '</h2><ul class="lista">' +
+      l.map(c => '<li><span>' + diaK(c.fecha) + ' · ' + esc(c.librador || 'Cheque') + '</span><b>' + ars(c.nominal) + '</b></li>').join('') + '</ul></div>' : '';
+  }
+
+  function vistaPre(inf) {
+    if (!inf) return '<div class="card vacio">Todavía no hay un informe de apertura disponible.</div>';
+    let h = encabezado(inf, 'Informe antes de la apertura');
+    const c = inf.cartera;
+    if (c && c.cedears && c.cedears.length) {
+      h += '<div class="card"><h2>Sus CEDEARs en el premarket de Nueva York</h2>' +
+        '<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px"><span class="destacado ' + cls(c.impacto) + '">' + sig(c.impacto) + '</span>' +
+        '<span class="pill ' + cls(c.pct) + '">' + pct(c.pct) + '</span><span class="sub">impacto estimado sobre ' + ars(c.exposicion) + ' en CEDEARs, si la apertura acompaña</span></div>' +
+        '<table><thead><tr><th>Especie</th><th>Premarket</th><th>Impacto</th></tr></thead><tbody>' +
+        c.cedears.map(x => '<tr><td class="tk">' + esc(x.ticker) + '</td><td class="' + cls(x.pre) + '">' + pct(x.pre) + '</td><td class="' + cls(x.impacto) + '">' + sig(x.impacto) + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    }
+    h += mercados(inf.mercados, 'Mercados internacionales');
+    h += argentina(inf, false);
+    h += cheques(inf.cheques, 'Cheques que se acreditan hoy');
+    return h;
+  }
+
+  function vistaPost(inf) {
+    if (!inf) return '<div class="card vacio">Todavía no hay un informe de cierre disponible.</div>';
+    let h = encabezado(inf, 'Informe de cierre de la rueda');
+    const r = inf.resultado, m = inf.movimientos;
+    if (r) h += '<div class="card"><h2>Su resultado del día</h2><div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">' +
+      '<span class="destacado ' + cls(r.varHoy) + '">' + sig(r.varHoy) + '</span><span class="pill ' + cls(r.varPct) + '">' + pct(r.varPct) + '</span>' +
+      '<span class="sub">cartera al cierre: ' + ars(r.cartera) + (r.cupones ? ' · incluye ' + ars(r.cupones) + ' de renta y amortización' : '') + '</span></div></div>';
+    if (m && ((m.suben || []).length || (m.bajan || []).length)) {
+      const lista = (l, vacio) => l && l.length ? '<ul class="lista">' + l.map(x => '<li><span><span class="tk">' + esc(x.ticker) + '</span> <span class="' + cls(x.var) + '" style="font-size:13px">' + pct(x.var) + '</span></span><b class="' + cls(x.aporte) + '">' + sig(x.aporte) + '</b></li>').join('') + '</ul>' : '<div class="vacio">' + vacio + '</div>';
+      h += '<div class="dos"><div class="card"><h2>Lo que más sumó</h2>' + lista(m.suben, 'Ninguna especie subió.') + '</div>' +
+        '<div class="card"><h2>Lo que más restó</h2>' + lista(m.bajan, 'Ninguna especie bajó.') + '</div></div>';
+    }
+    h += mercados(inf.mercados, 'Wall Street');
+    h += argentina(inf, true);
+    if (inf.afterHours && inf.afterHours.length) h += '<div class="card"><h2>Sus especies después del cierre de Nueva York <small>after-hours</small></h2><table><thead><tr><th>Especie</th><th>Cierre</th><th>After-hours</th></tr></thead><tbody>' +
+      inf.afterHours.map(x => '<tr><td class="tk">' + esc(x.ticker) + '</td><td class="' + cls(x.cierre) + '">' + pct(x.cierre) + '</td><td class="' + cls(x.post) + '">' + pct(x.post) + '</td></tr>').join('') + '</tbody></table></div>';
+    h += cheques(inf.cheques, 'Próximos cheques a acreditar');
+    return h;
+  }
+
+  // Pestaña inicial según la hora: a la mañana el de apertura, a la noche el de cierre.
+  const minAr = (() => { const p = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' }).split(':'); return +p[0] * 60 + +p[1]; })();
+  const params = new URLSearchParams(location.search);
+  pestana = params.get('ver') || (minAr >= 8 * 60 && minAr < 10 * 60 + 30 ? 'pre' : minAr >= 18 * 60 + 30 ? 'post' : 'cartera');
+
+  cargar();
+  setInterval(() => { if (document.visibilityState === 'visible') cargar(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 60000) cargar(); });
+  window.addEventListener('hashchange', () => location.reload());
+})();
+</script>
+</body>
+</html>

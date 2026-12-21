@@ -196,3 +196,36 @@ minutos, sin pasar por el menú de la planilla. Si el semanal se vuelve a genera
 - Los disparadores se actualizan solos: si el código cambia horarios (constante `VERSION_DISPARADORES` en `Codigo.gs`),
   el disparador de precios los reinstala en menos de 15 minutos. **Carteras → Instalar automatizaciones** sigue disponible
   para la instalación inicial o para forzarlo.
+
+## Portal de clientes
+Cada cliente entra con un **link personal** a una página con su cartera en vivo y los informes premarket y postmarket,
+recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
+
+- `portal/web/` — la página (GitHub Pages): https://longo-finance.github.io/longo-finance/
+- `portal/apps-script/` — proyecto de Apps Script aparte, "Portal clientes": corre con la cuenta del dueño y devuelve solo
+  los datos de la cuenta del link.
+- `apps-script/Portal.gs` — en la planilla, arma cada 15 minutos (y al generar un informe) la foto de cada cliente en la
+  hoja oculta `Portal`. Los links y su estado están en la hoja `Clientes`.
+- `.github/workflows/portal.yml` — publica las dos partes al subir cambios a `main`.
+
+### Configuración del portal (una sola vez)
+1. En https://script.google.com → **Nuevo proyecto**, nombre "Portal clientes". ⚙ Configuración del proyecto → copiar el
+   **ID de la secuencia de comandos**.
+2. GitHub → **Settings → Secrets and variables → Actions → Variables**:
+   - `SCRIPT_ID_PORTAL`: el ID del paso 1.
+   - `PLANILLA_ID`: el ID de la planilla "Carteras en vivo" (lo que está entre `/d/` y `/edit` en su dirección).
+3. GitHub → **Settings → Pages** → *Source*: **GitHub Actions**.
+4. GitHub → **Actions → Publicar portal de clientes → Run workflow** (sube el código del portal).
+5. En el proyecto "Portal clientes": elegir la función `probar` y **Ejecutar**; aceptar los permisos.
+6. **Implementar → Nueva implementación** → tipo **App web**, *Ejecutar como*: **Yo**, *Quién tiene acceso*:
+   **Cualquier usuario**. Copiar el **ID de implementación** y cargarlo en GitHub como variable `DEPLOYMENT_ID_PORTAL`.
+7. Volver a correr **Publicar portal de clientes** (la página ya sabe de dónde leer los datos).
+8. En la planilla (recargarla): **Carteras → Portal de clientes: generar links**. Cada link queda en la hoja `Clientes`.
+
+### Uso
+- Para mandarle el acceso a un cliente: copiar su link de la hoja `Clientes`. Es personal: quien lo tenga ve esa cartera.
+- Para cortarle el acceso: poner `No` en la columna *Activo* (tarda hasta un minuto). Para darle un link nuevo, borrar su
+  código y su link y volver a usar la opción del menú.
+- La columna *Cliente* es el nombre que ve el cliente en la página; se puede editar.
+- Cuando haya dominio propio: agregar el archivo `portal/web/CNAME` con el dominio, configurarlo en Settings → Pages y
+  cargar la propiedad del script `PORTAL_URL` en la planilla con la dirección nueva; los links viejos siguen funcionando.

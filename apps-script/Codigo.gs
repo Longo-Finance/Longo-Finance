@@ -11,6 +11,7 @@
  * - Nasini: la Mac deja cada día hábil a las 18:00 un archivo en Drive (carpeta "Nasini automático") con la posición y los
  *   movimientos de cada cuenta; el disparador de precios lo aplica solo (CargaNasini.gs).
  * - doGet(): sirve la página web (Portfolio, Alertas e Informes).
+ * - Portal de clientes (Portal.gs): foto de la cartera y de los informes de cada cliente para su link personal.
  *
  * No envía mails. Instalación: menú Carteras → "Instalar automatizaciones" (una sola vez).
  */
@@ -38,6 +39,8 @@ function onOpen() {
     .addItem('Generar informe semanal', 'semanalAhora')
     .addItem('Analizar balances de empresas en cartera', 'balancesIAAhora')
     .addItem('Generar informe de oportunidades', 'oportunidadesAhora')
+    .addSeparator()
+    .addItem('Portal de clientes: generar links', 'generarLinksPortal')
     .addSeparator()
     .addItem('Configurar la clave de Claude', 'configurarClaude')
     .addItem('Configurar Invertir Online', 'configurarIOL')
@@ -99,6 +102,7 @@ function actualizarPrecios() {   // la llama el disparador
   try { cargarFechasPendiente_(); } catch (e) { console.warn('Carga de fechas de compra: ' + e.message); }
   try { sincronizarFechasCompra_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Fechas de compra: ' + e.message); }
   try { actualizarPagosBonos_(SpreadsheetApp.getActive(), false); } catch (e) { console.warn('Pagos de bonos: ' + e.message); }
+  try { actualizarPortal_(SpreadsheetApp.getActive()); } catch (e) { console.warn('Portal de clientes: ' + e.message); }
 }
 
 // Pedidos puntuales desde el repositorio: para generar un informe ya, sin pasar por el menú, se cambia el valor de su clave
@@ -428,6 +432,7 @@ function generarInforme_(tipo, manual) {
     inf.fuentes = fuentes_(inf);
     guardarInforme_(ss, tipo, recortar_(inf));
     if (tipo === 'postmarket') guardarHistorial_(ss, inf);
+    if (tipo !== 'semanal') try { actualizarPortal_(ss); } catch (e) { console.warn('Portal de clientes: ' + e.message); }
     const msg = 'Informe ' + tipo + ' generado (' + Utilities.formatDate(new Date(), TZ, 'dd/MM HH:mm') + ').';
     estado_(ss, msg);
     return msg;
@@ -1188,6 +1193,7 @@ function armarPremarket_(ss) {
     fueraRueda: fueraDeRueda_(),
     noticias: noticias_(20, 16, claves), x: redes_(claves, 20), serie: serie_(historial_(ss)),
     iol: iolResearch_(tenidas_(pos)),
+    porCuenta: porCuentaPremarket_(pos, us),   // para el portal de clientes (Portal.gs)
   };
 }
 
@@ -1233,6 +1239,7 @@ function armarPostmarket_(ss) {
     agenda: { cheques: chequesEntre_(ss, hoyK_(1), hoyK_(4)), balances: balances_(us, 7) },
     noticias: noticias_(12, 16, claves), x: redes_(claves, 12),
     iol: iolResearch_(tenidas_(pos)),
+    porCuenta: porCuentaPostmarket_(pos),   // para el portal de clientes (Portal.gs)
   };
 }
 

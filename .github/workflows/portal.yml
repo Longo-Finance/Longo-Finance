@@ -1,0 +1,80 @@
+name: Publicar portal de clientes
+
+on:
+  push:
+    branches: [main]
+    paths: ["portal/**", ".github/workflows/portal.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: portal-deploy
+  cancel-in-progress: false
+
+jobs:
+  # Proyecto de Apps Script "Portal clientes" (devuelve los datos de cada cliente). Se saltea hasta que exista la
+  # variable SCRIPT_ID_PORTAL.
+  datos:
+    if: ${{ vars.SCRIPT_ID_PORTAL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Credenciales, proyecto e ID de la planilla
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ vars.SCRIPT_ID_PORTAL }}
+          PLANILLA_ID: ${{ vars.PLANILLA_ID }}
+        run: |
+          test -n "$CLASPRC_JSON" || { echo "::error::Falta el secreto CLASPRC_JSON"; exit 1; }
+          test -n "$PLANILLA_ID" || { echo "::error::Falta la variable PLANILLA_ID"; exit 1; }
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"portal/apps-script"}' "$SCRIPT_ID" > .clasp.json
+          printf "const PLANILLA_ID = '%s';\n" "$PLANILLA_ID" > portal/apps-script/Config.gs
+
+      - name: Subir el código
+        run: clasp push --force
+
+      - name: Publicar nueva versión (mismo link)
+        if: ${{ vars.DEPLOYMENT_ID_PORTAL != '' }}
+        env:
+          DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID_PORTAL }}
+        run: clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "$(git log -1 --pretty=%s | cut -c1-90)"
+
+  # Página del portal en GitHub Pages (Settings → Pages → Source: GitHub Actions).
+  pagina:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dirección de los datos
+        env:
+          DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID_PORTAL }}
+        run: |
+          if [ -n "$DEPLOYMENT_ID" ]; then
+            printf "window.PORTAL_API = 'https://script.google.com/macros/s/%s/exec';\n" "$DEPLOYMENT_ID" > portal/web/config.js
+          else
+            echo "::warning::Falta la variable DEPLOYMENT_ID_PORTAL: la página se publica en modo 'en preparación'."
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: portal/web
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
