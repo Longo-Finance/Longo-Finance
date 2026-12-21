@@ -137,7 +137,7 @@
     if (!CODIGO) return mensaje('Bienvenido', 'Para ver su cartera, ingrese con el link personal que le envió su asesor.');
     if (!API) return mensaje('Portal en preparación', 'El portal de clientes estará disponible en breve.');
     try {
-      const r = await fetch(API + '?c=' + encodeURIComponent(CODIGO), { cache: 'no-store' });
+      const r = await fetch(API + '?codigo=' + encodeURIComponent(CODIGO), { cache: 'no-store' });
       const d = await r.json();
       if (!d.ok) { if (!datos) mensaje('No pudimos mostrar su cartera', d.error || 'Vuelva a intentar en unos minutos.'); return; }
       datos = d; ultimaCarga = Date.now(); dibujar();

@@ -2,7 +2,7 @@
  * Portal de clientes — fuente de datos
  *
  * Proyecto de Apps Script aparte de "Carteras en vivo": corre con la cuenta del dueño y lo puede llamar cualquiera, sin
- * iniciar sesión. Recibe el código del link personal del cliente (?c=...), lo busca en la hoja "Clientes" de la planilla
+ * iniciar sesión. Recibe el código del link personal del cliente (?codigo=...), lo busca en la hoja "Clientes" de la planilla
  * y, si está activo, devuelve solo la foto de esa cuenta (hoja "Portal", la arma Portal.gs del proyecto principal).
  * Con cualquier otro código devuelve el mismo error, sin decir si existe o si está desactivado.
  *
@@ -13,7 +13,8 @@
 const NO_VALIDO = 'El link no es válido o fue desactivado. Por favor, consulte a su asesor.';
 
 function doGet(e) {
-  const c = String((e && e.parameter && e.parameter.c) || '').trim();
+  // El parámetro se llama "codigo": Apps Script se reserva "c" y responde con un error de Drive.
+  const c = String((e && e.parameter && e.parameter.codigo) || '').trim();
   return salida_(c && /^[A-Za-z0-9]{20,64}$/.test(c) ? datos_(c) : { ok: false, error: NO_VALIDO });
 }
 
