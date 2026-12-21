@@ -231,5 +231,10 @@ recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
 - Un cliente con varias cuentas (por ejemplo, 11200 y 11710): copiar el código de una de sus cuentas en la columna
   *Código* de las otras. Con ese único link ve "Todas las cuentas" (totales sumados y un resumen por cuenta) y puede
   abrir cada cuenta por separado. El link que tenía la otra cuenta deja de funcionar.
+- Evolución del patrimonio: cada pasada del disparador de precios guarda el total de cada cuenta del día en la hoja oculta
+  *Historial portal* (la última del día queda como cierre). El gráfico del portal empieza a mostrar datos desde el día en que
+  se activó.
+- Próximos cobros: salen del cronograma de Rava que la planilla guarda una vez por día para los bonos en cartera
+  (los próximos tres pagos de cada uno), por la cantidad que tiene hoy cada cuenta.
 - Cuando haya dominio propio: agregar el archivo `portal/web/CNAME` con el dominio, configurarlo en Settings → Pages y
   cargar la propiedad del script `PORTAL_URL` en la planilla con la dirección nueva; los links viejos siguen funcionando.

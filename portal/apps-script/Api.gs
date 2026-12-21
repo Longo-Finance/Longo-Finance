@@ -37,6 +37,7 @@ function datos_(c) {
         if (!foto) return null;
         const d = JSON.parse(foto[2]); if (f[1]) d.cliente = String(f[1]); return d;
       }).filter(Boolean);
+      try { agregarHistoria_(ss, cuentas); } catch (e) { console.warn('Historial: ' + e.message); }
       if (!cuentas.length) out = { ok: false, error: 'Sus datos se están preparando. Vuelva a intentar en unos minutos.' };
       else if (cuentas.length === 1) { out = cuentas[0]; out.ok = true; }
       else out = { ok: true, varias: true, cliente: cuentas[0].cliente, cuentas };
@@ -47,6 +48,19 @@ function datos_(c) {
   }
   try { cache.put(k, JSON.stringify(out), 60); } catch (err) { /* demasiado grande para la caché */ }
   return out;
+}
+
+// Evolución diaria de cada cuenta (hoja "Historial portal", la llena Portal.gs): [fecha, total en pesos, total en dólares, variación %, MEP].
+function agregarHistoria_(ss, cuentas) {
+  const H = ss.getSheetByName('Historial portal');
+  if (!H || H.getLastRow() < 2) return;
+  const ctas = {}; cuentas.forEach(d => { ctas[d.cuenta] = d; d.historia = []; });
+  const tz = ss.getSpreadsheetTimeZone(), n = v => typeof v === 'number' && isFinite(v) ? v : null;
+  H.getRange(2, 1, H.getLastRow() - 1, 6).getValues().forEach(r => {
+    const d = ctas[String(r[1]).trim()], f = r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0]).trim();
+    if (d && /^\d{4}-\d\d-\d\d$/.test(f)) d.historia.push([f, n(r[2]), n(r[3]), n(r[4]), n(r[5])]);
+  });
+  cuentas.forEach(d => { d.historia.sort((a, b) => a[0] < b[0] ? -1 : 1); d.historia = d.historia.slice(-800); });
 }
 
 function planillaId_() {

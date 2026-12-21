@@ -37,6 +37,25 @@
   .sube { color: var(--sube); } .baja { color: var(--baja); }
   .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
   .alerta { color: #a15c00; }
+  .evo-cab { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .evo-cab h2 { margin: 0; }
+  .selector.chico button { font-size: 12px; padding: 5px 9px; }
+  .evo-dato { display: flex; gap: 10px 32px; flex-wrap: wrap; margin: 14px 0 6px; }
+  .evo-dato div { display: flex; flex-direction: column; gap: 2px; }
+  .evo-dato b { font-size: 22px; }
+  .graf { position: relative; height: 200px; touch-action: pan-y; }
+  .graf svg { display: block; }
+  .g-grid { stroke: #e6ebf1; stroke-width: 1; }
+  .g-txt { fill: var(--suave); font-size: 11px; font-family: inherit; }
+  .g-linea { fill: none; stroke: var(--azul); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .g-area { fill: rgba(15, 42, 68, .06); }
+  .g-punto { fill: var(--azul); stroke: #fff; stroke-width: 2; }
+  .g-cruz { stroke: var(--suave); stroke-width: 1; stroke-dasharray: 3 3; }
+  .g-tip { position: absolute; top: -6px; background: #fff; border: 1px solid #dfe5ec; border-radius: 8px; padding: 6px 10px; font-size: 12px;
+    display: flex; flex-direction: column; gap: 1px; box-shadow: 0 2px 8px rgba(15,42,68,.12); pointer-events: none; white-space: nowrap; }
+  .g-tip[hidden] { display: none; }
+  .g-tip b { font-size: 14px; }
+  p.nota { font-size: 12px; color: var(--suave); margin: 10px 0 0; }
   .controles { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin: 14px 0 0; }
   .selector { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e6ebf1; padding: 4px; border-radius: 10px; }
   .selector.moneda { margin-left: auto; }
@@ -130,7 +149,7 @@
   const ORDEN = ['Acciones', 'CEDEARs', 'Bonos', 'ONs', 'Letras', 'FCI', 'Cauciones'];
   const COLORES = ['#0f2a44', '#2f6db5', '#c9a45c', '#5b84b8', '#1d9a78', '#9bb6d8', '#7a8796'];
   const app = document.getElementById('app');
-  let datos = null, grupo = null, cuentaSel = 'todas', pestana = 'cartera', ultimaCarga = 0;
+  let datos = null, grupo = null, cuentaSel = 'todas', pestana = 'cartera', periodo = 'todo', serieActual = null, ultimaCarga = 0;
 
   // ---------- formato
   const nf = (v, d) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('es-AR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
@@ -235,10 +254,13 @@
           '<td class="oc ' + cls(x.plARS) + '">' + (x.plARS == null ? '—' : sigP(x.plARS)) + '</td><td class="oc ' + cls(x.plUSD) + '">' + (x.plUSD == null ? '—' : sigU(x.plUSD)) + '</td>' +
           '<td class="oc">' + (u == null ? '—' : '<span class="' + (u >= 100 ? 'baja' : u >= 95 ? 'alerta' : 'sube') + '">' + nf(u, 2) + '%</span>') + '</td><td class="flecha">›</td></tr>'; }).join('') +
       '</tbody></table></div>';
+    h += tarjetaEvolucion(serieDe(cs), false);
+    h += tarjetaCobros([].concat.apply([], cs.map(c => (c.cobros || []).map(x => Object.assign({ cta: c.cuenta }, x)))), true);
     const ten = [].concat.apply([], cs.map(c => c.tenencias || []));
     if (ten.length) h += composicion(ten, 'Composición de todas las cuentas');
     app.innerHTML = h;
     enlazarSelector();
+    enlazarGrafico();
   }
   function dibujarCuenta(d) {
     const k = Object.assign({ nCheques: (d.cheques || []).length }, d.kpis || {}), mep = d.mep, cau = d.caucion;
@@ -255,6 +277,95 @@
     app.innerHTML = h;
     app.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { pestana = b.dataset.t; dibujar(); });
     enlazarSelector();
+    enlazarGrafico();
+  }
+
+  // ---------- evolución del patrimonio
+  // historia de cada cuenta: [fecha, total en pesos, total en dólares, variación del día %, MEP]. Varias cuentas: se suman
+  // los días en que están todas.
+  function serieDe(cs) {
+    const por = {};
+    cs.forEach(c => (c.historia || []).forEach(h => {
+      const x = por[h[0]] = por[h[0]] || { f: h[0], ars: 0, usd: 0, n: 0, varPeso: 0, mep: h[4] };
+      x.ars += h[1] || 0; x.usd += h[2] || 0; x.n++; x.varPeso += (h[3] || 0) * (h[1] || 0);
+    }));
+    return Object.keys(por).sort().map(k => por[k]).filter(x => x.n === cs.length).map(x => ({ f: x.f, ars: x.ars, usd: x.usd, mep: x.mep, var: x.ars ? x.varPeso / x.ars : 0 }));
+  }
+  const PERIODOS = [['1m', '1 mes', 31], ['3m', '3 meses', 92], ['6m', '6 meses', 183], ['1a', '1 año', 366], ['todo', 'Todo', 1e5]];
+  function recorte(serie) {
+    const p = PERIODOS.find(x => x[0] === periodo) || PERIODOS[4];
+    const desde = new Date(Date.now() - p[2] * 86400000).toISOString().slice(0, 10);
+    const l = serie.filter(x => x.f >= desde);
+    return l.length >= 2 ? l : serie.slice(-2);
+  }
+  const valorEn = x => enUSD() ? x.usd : x.ars;
+  const corto = v => { const a = Math.abs(v), pre = enUSD() ? 'US$ ' : '$ ';
+    return (v < 0 ? '−' : '') + pre + (a >= 1e6 ? nf(a / 1e6, a >= 1e8 ? 0 : 1) + ' M' : a >= 1e4 ? nf(a / 1e3, a < 1e5 ? 1 : 0) + ' mil' : nf(a, 0)); };
+  function tarjetaEvolucion(serie, conRendimiento) {
+    if (serie.length < 2) return '<div class="card"><h2>Evolución del patrimonio</h2><p class="vacio" style="margin:0">' +
+      (serie.length ? 'Empezamos a registrar el total de su cuenta el ' + fechaK(serie[0].f) + '. El gráfico se completa con el cierre de cada día de rueda.'
+        : 'El gráfico se completa con el cierre de cada día de rueda, a partir de hoy.') + '</p></div>';
+    const l = recorte(serie), a = l[0], b = l[l.length - 1], dv = valorEn(b) - valorEn(a), dp = valorEn(a) ? dv / valorEn(a) * 100 : null;
+    let rend = null;
+    if (conRendimiento) { let f = 1; l.slice(1).forEach(x => { f *= 1 + (x.var || 0) / 100; }); rend = (enUSD() && a.mep && b.mep ? f * a.mep / b.mep : f) * 100 - 100; }
+    serieActual = l;
+    return '<div class="card"><div class="evo-cab"><h2>Evolución del patrimonio</h2><div class="selector chico">' +
+      PERIODOS.map(p => '<button data-p="' + p[0] + '" aria-selected="' + (periodo === p[0]) + '">' + p[1] + '</button>').join('') + '</div></div>' +
+      '<div class="evo-dato"><div><span class="sub">Desde el ' + fechaK(a.f) + '</span><b class="' + cls(dv) + '">' + (enUSD() ? sigU(dv) : sigP(dv)) + '</b><span class="' + cls(dp) + '">' + pct(dp) + '</span></div>' +
+      (rend != null ? '<div><span class="sub">Rendimiento de la cartera</span><b class="' + cls(rend) + '">' + pct(rend) + '</b><span class="sub">sin depósitos ni retiros</span></div>' : '') + '</div>' +
+      '<div class="graf" id="graf" role="img" aria-label="Evolución del patrimonio desde el ' + fechaK(a.f) + ' hasta el ' + fechaK(b.f) + '"></div>' +
+      '<p class="nota">El patrimonio es el total general de cada cierre e incluye depósitos y retiros.' + (rend != null ? ' El rendimiento de la cartera es estimado: encadena la variación de mercado de cada día.' : '') + '</p></div>';
+  }
+  function pintarGrafico() {
+    const el = document.getElementById('graf');
+    if (!el || !serieActual) return;
+    const l = serieActual, W = el.clientWidth || 600, H = 200, iz = 8, ar = 10, ab = 26;
+    const vs = l.map(valorEn), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), pad = (mx - mn) * 0.12 || Math.abs(mx) * 0.02 || 1;
+    const lo = mn - pad, hi = mx + pad, de = 14 + 6.6 * Math.max(corto(lo).length, corto(hi).length), X = i => iz + (W - iz - de) * (l.length === 1 ? 0.5 : i / (l.length - 1)), Y = v => ar + (H - ar - ab) * (1 - (v - lo) / (hi - lo));
+    let g = '';
+    for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v);
+      g += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" class="g-grid"/><text x="' + (W - de + 8) + '" y="' + (y + 4) + '" class="g-txt">' + corto(v) + '</text>'; }
+    const idx = l.length > 2 ? [0, Math.floor((l.length - 1) / 2), l.length - 1] : [0, l.length - 1];
+    idx.forEach((i, j) => { g += '<text x="' + X(i) + '" y="' + (H - 6) + '" class="g-txt" text-anchor="' + (j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle') + '">' + fechaK(l[i].f) + '</text>'; });
+    const pts = l.map((x, i) => X(i).toFixed(1) + ',' + Y(valorEn(x)).toFixed(1));
+    g += '<polygon points="' + X(0) + ',' + (H - ab) + ' ' + pts.join(' ') + ' ' + X(l.length - 1) + ',' + (H - ab) + '" class="g-area"/>';
+    g += '<polyline points="' + pts.join(' ') + '" class="g-linea"/>';
+    g += '<circle cx="' + X(l.length - 1) + '" cy="' + Y(vs[vs.length - 1]) + '" r="4" class="g-punto"/>';
+    g += '<line id="g-cruz" class="g-cruz" y1="' + ar + '" y2="' + (H - ab) + '" style="display:none"/><circle id="g-sel" r="5" class="g-punto" style="display:none"/>';
+    el.innerHTML = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + g + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent" id="g-hit"/></svg><div class="g-tip" id="g-tip" hidden></div>';
+    const hit = el.querySelector('#g-hit'), cruz = el.querySelector('#g-cruz'), sel = el.querySelector('#g-sel'), tip = el.querySelector('#g-tip');
+    const mover = ev => {
+      const r = el.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+      const i = Math.max(0, Math.min(l.length - 1, Math.round((px - iz) / ((W - iz - de) || 1) * (l.length - 1))));
+      const x = X(i), y = Y(valorEn(l[i])), pv = i ? valorEn(l[i]) - valorEn(l[i - 1]) : null;
+      cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.style.display = ''; sel.setAttribute('cx', x); sel.setAttribute('cy', y); sel.style.display = '';
+      tip.innerHTML = '<span class="sub">' + diaK(l[i].f) + '</span><b>' + (enUSD() ? usd(l[i].usd) : pesos(l[i].ars)) + '</b>' +
+        (pv != null ? '<span class="' + cls(pv) + '">' + (enUSD() ? sigU(pv) : sigP(pv)) + ' contra el día anterior</span>' : '');
+      tip.hidden = false; const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - tw, x - tw / 2)) + 'px';
+    };
+    const salir = () => { cruz.style.display = 'none'; sel.style.display = 'none'; tip.hidden = true; };
+    hit.addEventListener('pointermove', mover); hit.addEventListener('pointerdown', mover); hit.addEventListener('pointerleave', salir);
+  }
+  function enlazarGrafico() {
+    app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { periodo = b.dataset.p; dibujar(); });
+    if (!document.getElementById('graf')) serieActual = null;
+    pintarGrafico();
+  }
+  window.addEventListener('resize', () => pintarGrafico());
+
+  // ---------- próximos cobros de renta y amortización
+  function tarjetaCobros(l, conCuenta) {
+    if (!l.length) return '';
+    l = l.slice().sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
+    const imp = x => (x.mon === 'USD' ? usd : pesos)(x.renta + x.amort), lim = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const mes = l.filter(x => x.fecha <= lim), suma = m => mes.filter(x => x.mon === m).reduce((s, x) => s + x.renta + x.amort, 0);
+    const res = [suma('ARS') ? pesos(suma('ARS')) : '', suma('USD') ? usd(suma('USD')) : ''].filter(Boolean).join(' + ');
+    const vis = l.slice(0, 8);
+    return '<div class="card"><div class="grupo"><h3>Próximos cobros de renta y amortización</h3>' + (res ? '<span>próximos 30 días: <b>' + res + '</b></span>' : '') + '</div><ul class="lista">' +
+      vis.map(x => '<li><span>' + diaK(x.fecha) + ' · <span class="tk">' + esc(x.t) + '</span>' + (conCuenta ? ' <span class="sub">cuenta ' + esc(x.cta) + '</span>' : '') +
+        '<span class="nm">' + (x.renta && x.amort ? 'renta y amortización' : x.amort ? 'amortización' : 'renta') + '</span></span><b>' + imp(x) + '</b></li>').join('') + '</ul>' +
+      (l.length > vis.length ? '<p class="nota">Y ' + (l.length - vis.length) + ' pago' + (l.length - vis.length > 1 ? 's' : '') + ' más.</p>' : '') +
+      '<p class="nota">Estimado con el cronograma de cada bono y la cantidad que tiene hoy. En bonos que ajustan por CER o por dólar, el monto final puede variar.</p></div>';
   }
   const kpi = (et, v, d, c) => '<div class="kpi ' + (c || '') + '"><div class="et">' + et + '</div><div class="v">' + v + '</div><div class="d">' + (d || '&nbsp;') + '</div></div>';
   const tab = (id, et, f) => '<button role="tab" data-t="' + id + '" aria-selected="' + (pestana === id) + '">' + et + (f ? '<small>' + f + '</small>' : '') + '</button>';
@@ -262,12 +373,12 @@
 
   function vistaCartera(d) {
     const ten = d.tenencias || [];
-    let h = '';
+    let h = tarjetaEvolucion(serieDe([d]), true) + tarjetaCobros(d.cobros || [], false);
     const ef = d.efectivo || [], ch = d.cheques || [];
     if (ef.length || ch.length) {
       h += '<div class="card"><div class="grupo"><h3>Dinero, caución y cheques</h3></div><ul class="lista">' +
-        ef.map(x => '<li><span>' + esc(x.nombre) + '</span><b class="' + (x.importe < 0 ? 'baja' : '') + '">' + (x.mon === 'USD' ? (x.importe < 0 ? '−' : '') + usd(Math.abs(x.importe)) : (x.importe < 0 ? '−' : '') + ars(Math.abs(x.importe))) + '</b></li>').join('') +
-        ch.map(c => '<li><span>Cheque de ' + esc(c.librador || '—') + (c.acred ? ' <span class="sub">· se acredita el ' + fechaK(c.acred) + '</span>' : '') + '</span><b>' + ars(c.valor) + '</b></li>').join('') +
+        ef.map(x => '<li><span>' + esc(x.nombre) + '</span><b class="' + (x.importe < 0 ? 'baja' : '') + '">' + (x.mon === 'USD' ? (x.importe < 0 ? '−' : '') + usd(Math.abs(x.importe)) : (x.importe < 0 ? '−' : '') + pesos(Math.abs(x.importe))) + '</b></li>').join('') +
+        ch.map(c => '<li><span>Cheque de ' + esc(c.librador || '—') + (c.acred ? ' <span class="sub">· se acredita el ' + fechaK(c.acred) + '</span>' : '') + '</span><b>' + pesos(c.valor) + '</b></li>').join('') +
         '</ul></div>';
     }
     if (!ten.length) return h || '<div class="card vacio">No hay tenencias para mostrar.</div>';

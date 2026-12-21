@@ -13,6 +13,7 @@
 
 const PORTAL_URL = 'https://longo-finance.github.io/Longo-Finance/';   // se puede cambiar con la propiedad PORTAL_URL
 const PORTAL_HOJA = 'Portal';
+const PORTAL_HISTORIAL = 'Historial portal';   // total de cada cuenta al cierre de cada día, para el gráfico de evolución
 const CLIENTES_ENC = ['Cuenta', 'Cliente', 'Código', 'Activo', 'Link'];
 const PORTAL_MERCADOS_PRE = ['Futuro S&P 500', 'Futuro Nasdaq 100', 'Bono del Tesoro EE.UU. 10 años (%)', 'Petróleo WTI', 'Oro'];
 const PORTAL_DOLARES = ['Oficial', 'MEP', 'Contado con liquidación'];
@@ -86,21 +87,23 @@ function actualizarPortal_(ss) {
   const mep = num(cfg.getRange(CFG.mepUsado).getValue()) || num(cfg.getRange('B3').getValue()) || 1;
   const ctx = { mep, aforos: aforos_(ss), tasa: (() => { try { return caucionWeb_(); } catch (e) { return null; } })(),
     pagos: (() => { try { return leerPagos_(ss); } catch (e) { return {}; } })(), compras: (() => { try { return leerCompras_(ss); } catch (e) { return {}; } })(),
-    desdeNasini: fechaK_(cfg.getRange(CFG.tenencias).getValue()) || null, cheques: (() => { try { return chequesRaw_(ss); } catch (e) { return []; } })() };
-  const inf = ultimosInformes_(ss);
+    desdeNasini: fechaK_(cfg.getRange(CFG.tenencias).getValue()) || null, flujos: flujosFuturos_(), cheques: (() => { try { return chequesRaw_(ss); } catch (e) { return []; } })() };
+  const inf = ultimosInformes_(ss), historia = [];
 
   const filas = activas.map(r => {
     const cta = String(r[0]).trim(), mias = lines.filter(l => l.cuenta === cta);
     const m = modeloCuenta_(cta, mias, cuentas[cta] || {}, ctx);
     const foto = {
       cuenta: cta, cliente: String(r[1] || ''), generado: Date.now(), actualizado: act instanceof Date ? act.getTime() : null, mep,
-      kpis: m.kpis, efectivo: m.efectivo, cheques: m.cheques, caucion: m.caucion,
+      kpis: m.kpis, efectivo: m.efectivo, cheques: m.cheques, caucion: m.caucion, cobros: m.cobros,
       tenencias: m.tenencias.sort((a, b) => b.valor - a.valor),
       pre: inf.premarket ? prePortal_(inf.premarket, cta) : null,
       post: inf.postmarket ? postPortal_(inf.postmarket, cta, mias) : null,
     };
+    historia.push([cta, m.kpis]);
     return [cta, new Date(), JSON.stringify(foto)];
   }).filter(f => f[2].length < 49000);
+  try { if (act instanceof Date) guardarHistorial_(ss, Utilities.formatDate(act, TZ, 'yyyy-MM-dd'), historia, mep); } catch (e) { console.warn('Historial del portal: ' + e.message); }
 
   let P = ss.getSheetByName(PORTAL_HOJA);
   if (!P) { P = hoja_(ss, PORTAL_HOJA, ['Cuenta', 'Actualizado', 'Datos (JSON)']); P.hideSheet(); }
@@ -173,7 +176,43 @@ function modeloCuenta_(cta, mias, c, ctx) {
     especies: rows.slice(0, 25).map(x => ({ ticker: x.ticker, nombre: x.nombre, valor: R(x.ars), aforo: x.aforo, computa: R(x.computa) })),
     fuera: todos.filter(x => x.aforo === 0).map(x => x.ticker),
   } : null;
-  return { kpis, efectivo, cheques, caucion, tenencias };
+  // Próximos cobros de renta y amortización: el cronograma de Rava que guarda actualizarPagosBonos_ (por cada 100 nominales).
+  const cobros = [];
+  mias.filter(x => ['Bonos', 'ONs', 'Letras'].indexOf(x.clase) >= 0 && x.cantidad > 0).forEach(x => {
+    const fl = ctx.flujos[x.ticker.toUpperCase()];
+    if (!fl) return;
+    const sec = x.moneda === 'USD' ? 'USD' : 'ARS', mon = fl.m || (sec === 'ARS' && x.precio > 2000 ? 'USD' : sec);
+    fl.f.filter(p => p[0] > hoy).forEach(p => {
+      const renta = p[1] / 100 * x.cantidad, amort = p[2] / 100 * x.cantidad;
+      if (renta + amort > 0.005) cobros.push({ fecha: p[0], t: x.ticker.toUpperCase(), n: x.nombre, mon, renta: r2_(renta), amort: r2_(amort), ars: R((renta + amort) * (mon === 'USD' ? TC : 1)) });
+    });
+  });
+  cobros.sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : b.ars - a.ars);
+  return { kpis, efectivo, cheques, caucion, tenencias, cobros: cobros.slice(0, 30) };
+}
+
+// Cronogramas futuros guardados por actualizarPagosBonos_ (propiedades flujo_TICKER: { m: moneda, f: [[fecha, renta, amort], ...] }).
+function flujosFuturos_() {
+  const props = PropertiesService.getScriptProperties().getProperties(), out = {};
+  Object.keys(props).filter(k => k.indexOf('flujo_') === 0).forEach(k => { try { out[k.slice(6)] = JSON.parse(props[k]); } catch (e) { /* propiedad dañada */ } });
+  return out;
+}
+
+// Una fila por cuenta y por día de precios: la última pasada del día pisa a las anteriores, así queda el cierre.
+// Guarda el total general (pesos y dólares), la variación de mercado del día y el MEP, para el gráfico de evolución del portal.
+function guardarHistorial_(ss, dia, historia, mep) {
+  if (!historia.length) return;
+  let sh = ss.getSheetByName(PORTAL_HISTORIAL);
+  if (!sh) { sh = hoja_(ss, PORTAL_HISTORIAL, ['Fecha', 'Cuenta', 'Total en pesos', 'Total en dólares', 'Variación del día (%)', 'Dólar MEP']); sh.hideSheet(); sh.getRange('A:B').setNumberFormat('@'); }
+  const n = sh.getLastRow() - 1, previas = n > 0 ? sh.getRange(2, 1, n, 2).getValues() : [], fila = {};
+  const f = v => v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v).trim();
+  previas.forEach((r, i) => { if (f(r[0]) === dia) fila[String(r[1]).trim()] = i + 2; });
+  const nuevas = [];
+  historia.forEach(h => {
+    const k = h[1], v = [dia, h[0], k.totalARS, k.totalUSD, k.varPct == null ? '' : k.varPct, mep];
+    if (fila[h[0]]) sh.getRange(fila[h[0]], 1, 1, 6).setValues([v]); else nuevas.push(v);
+  });
+  if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas);
 }
 
 // Último premarket y último postmarket guardados en la hoja Informes (sin balances ni oportunidades).
