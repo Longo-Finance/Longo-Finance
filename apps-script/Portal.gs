@@ -74,24 +74,28 @@ function actualizarPortal_(ss) {
   const num = v => typeof v === 'number' && isFinite(v) ? v : null;
   const X = ss.getSheetByName('Posiciones');
   const lines = X.getRange(2, 1, Math.max(X.getLastRow() - 1, 1), 19).getValues().filter(r => r[2] && Number(r[9])).map(r => ({
-    cuenta: String(r[0]).trim(), ticker: String(r[2]), nombre: String(r[3] || ''), clase: String(r[4] || ''), moneda: String(r[5] || ''),
-    cantidad: num(r[9]), precio: num(r[13]), var: num(r[15]) != null ? r[15] * 100 : null, valor: num(r[16]) || 0, varHoy: num(r[17]) || 0, costo: num(r[18]) }));
-  const K = ss.getSheetByName('Cuentas'), dinero = {};
-  K.getRange(2, 1, Math.max(K.getLastRow() - 1, 1), 6).getValues().filter(r => /^\d+$/.test(String(r[0]).trim())).forEach(r => {
-    dinero[String(r[0]).trim()] = { ars: (num(r[2]) || 0) + (num(r[4]) || 0), usd: (num(r[3]) || 0) + (num(r[5]) || 0) }; });
-  let resumen = {};
-  try { cartera_(ss).cuentas.forEach(c => { if (c.cuenta) resumen[c.cuenta] = c; }); } catch (e) { console.warn('Portal, resumen: ' + e.message); }
+    cuenta: String(r[0]).trim(), ticker: String(r[2]).trim(), nombre: String(r[3] || ''), clase: String(r[4] || ''), moneda: String(r[5] || ''),
+    div: Number(r[6]) || 1, cantidad: num(r[9]), ppc: num(r[12]), precio: num(r[13]), varPct: num(r[15]),
+    var: num(r[15]) != null ? r[15] * 100 : null, valor: num(r[16]) || 0, varHoy: num(r[17]) || 0, costo: num(r[18]) }));
+  const K = ss.getSheetByName('Cuentas'), cuentas = {};
+  K.getRange(2, 1, Math.max(K.getLastRow() - 1, 1), 11).getValues().filter(r => /^\d+$/.test(String(r[0]).trim())).forEach(r => {
+    const n = v => num(v) || 0;
+    cuentas[String(r[0]).trim()] = { dineroARS: n(r[2]) + n(r[4]) + n(r[6]) + n(r[8]), dineroUSD: n(r[3]) + n(r[5]) + n(r[7]),
+      caucARS: n(r[4]), caucUSD: n(r[5]), efARS: n(r[9]), efUSD: n(r[10]) }; });
+  const cfg = cfg_(ss), act = cfg.getRange(CFG.actualizado).getValue();
+  const mep = num(cfg.getRange(CFG.mepUsado).getValue()) || num(cfg.getRange('B3').getValue()) || 1;
+  const ctx = { mep, aforos: aforos_(ss), tasa: (() => { try { return caucionWeb_(); } catch (e) { return null; } })(),
+    pagos: (() => { try { return leerPagos_(ss); } catch (e) { return {}; } })(), compras: (() => { try { return leerCompras_(ss); } catch (e) { return {}; } })(),
+    desdeNasini: fechaK_(cfg.getRange(CFG.tenencias).getValue()) || null, cheques: (() => { try { return chequesRaw_(ss); } catch (e) { return []; } })() };
   const inf = ultimosInformes_(ss);
-  const cfg = cfg_(ss), act = cfg.getRange(CFG.actualizado).getValue(), mep = num(cfg.getRange(CFG.mepUsado).getValue());
 
   const filas = activas.map(r => {
     const cta = String(r[0]).trim(), mias = lines.filter(l => l.cuenta === cta);
+    const m = modeloCuenta_(cta, mias, cuentas[cta] || {}, ctx);
     const foto = {
       cuenta: cta, cliente: String(r[1] || ''), generado: Date.now(), actualizado: act instanceof Date ? act.getTime() : null, mep,
-      resumen: resumenCuenta_(resumen[cta], mias, dinero[cta]), dinero: dinero[cta] || { ars: 0, usd: 0 },
-      tenencias: mias.map(l => ({ t: l.ticker, n: l.nombre, clase: l.clase, mon: l.moneda, cant: l.cantidad, precio: l.precio, var: r2_(l.var),
-        valor: Math.round(l.valor), hoy: Math.round(l.varHoy), res: l.costo ? Math.round(l.valor - l.costo) : null,
-        resPct: l.costo ? r2_((l.valor / l.costo - 1) * 100) : null })).sort((a, b) => b.valor - a.valor),
+      kpis: m.kpis, efectivo: m.efectivo, cheques: m.cheques, caucion: m.caucion,
+      tenencias: m.tenencias.sort((a, b) => b.valor - a.valor),
       pre: inf.premarket ? prePortal_(inf.premarket, cta) : null,
       post: inf.postmarket ? postPortal_(inf.postmarket, cta, mias) : null,
     };
@@ -107,14 +111,69 @@ function actualizarPortal_(ss) {
 }
 
 
-// Totales de la cuenta: los de la hoja Resumen si la cuenta figura ahí; si no, calculados con sus tenencias.
-function resumenCuenta_(R, mias, din) {
-  if (R) return { cartera: Math.round(R.cartera), varHoy: Math.round(R.varHoy), varPct: r2_(R.varPct), pnl: Math.round(R.pnl), pnlPct: r2_(R.pnlPct), efectivo: Math.round(R.efectivo) };
-  const valor = mias.reduce((s, l) => s + l.valor, 0), hoy = mias.reduce((s, l) => s + l.varHoy, 0);
-  const conCosto = mias.filter(l => l.costo), costo = conCosto.reduce((s, l) => s + l.costo, 0), vc = conCosto.reduce((s, l) => s + l.valor, 0);
-  const ef = din ? din.ars : 0;
-  return { cartera: Math.round(valor + ef), varHoy: Math.round(hoy), varPct: valor - hoy ? r2_(hoy / (valor - hoy) * 100) : null,
-    pnl: costo ? Math.round(vc - costo) : null, pnlPct: costo ? r2_((vc / costo - 1) * 100) : null, efectivo: Math.round(ef) };
+// Los mismos números que la página de las carteras (Index.html: build, cobrados y aforoCuenta) para una sola cuenta:
+// cartera sin caución, caución tomada, total general en pesos y en dólares, variación del día, P&L en pesos y en dólares
+// (bonos y ONs con la renta y la amortización cobradas) y aforo de caución (Circular N°3572) contra la deuda de la cuenta.
+function modeloCuenta_(cta, mias, c, ctx) {
+  const TC = ctx.mep, hoy = hoyK_(), R = Math.round, sum = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
+  const filas = [];
+  const efectivo = [];
+  const caja = (sec, tipo, nombre, imp) => { if (Math.abs(imp) > 0.005) { filas.push({ sec, imp, cash: true, ars: imp * (sec === 'ARS' ? 1 : TC) }); efectivo.push({ tipo, nombre, mon: sec, importe: r2_(imp), ars: R(imp * (sec === 'ARS' ? 1 : TC)) }); } };
+  caja('ARS', 'dinero', 'Pesos', c.dineroARS || 0); caja('USD', 'dinero', 'Dólares MEP', c.dineroUSD || 0);
+  caja('ARS', 'caucion', 'Caución tomadora en pesos', -(c.caucARS || 0)); caja('USD', 'caucion', 'Caución tomadora en dólares', -(c.caucUSD || 0));
+  const tenencias = [];
+  mias.filter(x => x.clase !== 'Futuros').forEach(x => {
+    const sec = x.moneda === 'USD' ? 'USD' : 'ARS', fx = sec === 'ARS' ? 1 : TC, div = x.div || 1;
+    const u = x.precio != null ? x.precio / div : null, pc = x.ppc != null ? x.ppc / div : null;
+    const prev = u != null && x.varPct != null ? u / (1 + x.varPct) : null, imp = u != null ? u * x.cantidad : 0;
+    let pl = pc != null && u != null ? (u - pc) * x.cantidad : null, cob = 0;
+    if (['Bonos', 'ONs', 'Letras'].indexOf(x.clase) >= 0 && u != null) {   // renta y amortización cobradas (hoja "Pagos de bonos")
+      const tk = x.ticker.toUpperCase(), lista = ctx.pagos[tk] || [], co = ctx.compras[cta + '|' + tk], desde = (co && co.fecha) || ctx.desdeNasini;
+      if (desde && lista.length) {
+        const mon = m => m || (sec === 'ARS' && x.precio > 2000 ? 'USD' : sec), f = m => m === sec ? 1 : m === 'USD' ? TC : 1 / TC;
+        cob = sum(lista.filter(p => p.fecha > desde && p.fecha <= hoy), p => (p.renta + p.amort) / 100 * f(mon(p.moneda))) * x.cantidad;
+        if (pl != null) pl += cob;
+      }
+    }
+    const r = { sec, fx, imp, ars: imp * fx, vdAmt: prev != null ? (u - prev) * x.cantidad : 0, pl, costo: pc != null ? pc * x.cantidad : null, ticker: x.ticker.toUpperCase(), nombre: x.nombre, clase: x.clase };
+    filas.push(r);
+    tenencias.push({ t: x.ticker, n: x.nombre, clase: x.clase, mon: x.moneda, cant: x.cantidad, precio: x.precio, var: r2_(x.var),
+      valor: R(r.ars), hoy: R(r.vdAmt * fx), res: pl != null ? R(pl * fx) : null, resPct: pl != null && r.costo ? r2_(pl / r.costo * 100) : null,
+      resMon: sec, cobrado: cob ? R(cob * fx) : null });
+  });
+  const cheques = ctx.cheques.filter(h => String(h.cuenta).trim() === cta && h.estado !== 'Acreditado').map(h => {
+    filas.push({ sec: 'ARS', imp: h.valor, ars: h.valor, vdAmt: 0, echeq: true });
+    return { librador: h.librador, acred: h.acred ? Utilities.formatDate(h.acred, TZ, 'yyyy-MM-dd') : null, nominal: R(h.nominal), valor: R(h.valor) };
+  }).sort((a, b) => (a.acred || '9') < (b.acred || '9') ? -1 : 1);
+
+  const pesos = sum(filas.filter(r => r.sec === 'ARS'), r => r.imp), usd = sum(filas.filter(r => r.sec === 'USD'), r => r.imp);
+  const nc = filas.filter(r => !r.cash), gross = sum(nc, r => r.ars), vdArs = sum(filas, r => (r.vdAmt || 0) * (r.fx || 1));
+  const wpl = filas.filter(r => r.pl != null);
+  const plARS = sum(wpl.filter(r => r.sec === 'ARS'), r => r.pl), costARS = sum(wpl.filter(r => r.sec === 'ARS'), r => r.costo);
+  const plUSD = sum(wpl.filter(r => r.sec !== 'ARS'), r => r.pl), costUSD = sum(wpl.filter(r => r.sec !== 'ARS'), r => r.costo);
+  const kpis = { totalARS: R(pesos + usd * TC), totalUSD: r2_(pesos / TC + usd), cartera: R(gross), caucionARS: R(c.caucARS || 0), caucionUSD: r2_(c.caucUSD || 0),
+    dineroARS: R(c.dineroARS || 0), dineroUSD: r2_(c.dineroUSD || 0), cheques: R(sum(cheques, h => h.valor)),
+    varHoy: R(vdArs), varPct: gross - vdArs ? r2_(vdArs / (gross - vdArs) * 100) : null,
+    plARS: costARS ? R(plARS) : null, plARSPct: costARS ? r2_(plARS / costARS * 100) : null,
+    plUSD: costUSD ? r2_(plUSD) : null, plUSDPct: costUSD ? r2_(plUSD / costUSD * 100) : null };
+
+  // Aforo: garantía computable = valor de mercado × aforo de la circular; deuda = efectivo neto deudor (incluye la caución).
+  const porEsp = {};
+  filas.filter(r => !r.cash && !r.echeq && r.ars > 0).forEach(r => { const x = porEsp[r.ticker] = porEsp[r.ticker] || { ticker: r.ticker, nombre: r.nombre, clase: r.clase, ars: 0 }; x.ars += r.ars; });
+  const todos = Object.keys(porEsp).map(k => { const x = porEsp[k], af = ctx.aforos[k] != null ? ctx.aforos[k] : 0; return Object.assign(x, { aforo: af, computa: x.ars * af / 100 }); });
+  const rows = todos.filter(x => x.aforo > 0).sort((a, b) => b.computa - a.computa);
+  const dARS = Math.max(0, -(c.efARS || 0)), dUSD = Math.max(0, -(c.efUSD || 0)), deuda = dARS + dUSD * TC;
+  const valor = sum(rows, x => x.ars), comp = sum(rows, x => x.computa), margen = comp - deuda;
+  const tna = ctx.tasa && ctx.tasa.tna;
+  const caucion = (deuda > 1 || c.caucARS || c.caucUSD) ? {
+    tomadaARS: R(c.caucARS || 0), tomadaUSD: r2_(c.caucUSD || 0), deuda: R(deuda), deudaARS: R(dARS), deudaUSD: r2_(dUSD),
+    garantia: R(comp), valorAforable: R(valor), aforoProm: valor ? r2_(comp / valor * 100) : null,
+    uso: comp ? r2_(deuda / comp * 100) : (deuda ? null : 0), margen: R(margen), tolera: margen > 0 && comp ? r2_(margen / comp * 100) : 0,
+    tna: tna ? r2_(tna) : null, plazo: ctx.tasa && ctx.tasa.plazo || null, costoMes: tna && dARS ? R(dARS * (Math.pow(1 + tna / 36500, 365 / 12) - 1)) : null,
+    especies: rows.slice(0, 25).map(x => ({ ticker: x.ticker, nombre: x.nombre, valor: R(x.ars), aforo: x.aforo, computa: R(x.computa) })),
+    fuera: todos.filter(x => x.aforo === 0).map(x => x.ticker),
+  } : null;
+  return { kpis, efectivo, cheques, caucion, tenencias };
 }
 
 // Último premarket y último postmarket guardados en la hoja Informes (sin balances ni oportunidades).

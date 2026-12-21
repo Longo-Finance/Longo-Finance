@@ -36,6 +36,17 @@
   .kpi.prin .et, .kpi.prin .d { color: #b9c7d6; }
   .sube { color: var(--sube); } .baja { color: var(--baja); }
   .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
+  .alerta { color: #a15c00; }
+  .kpis.chico { margin-top: -8px; }
+  .kpis.chico .kpi { background: transparent; padding: 10px 14px; }
+  .kpis.chico .kpi .v { font-size: 17px; }
+  .barra-comp { display: flex; height: 14px; border-radius: 7px; overflow: hidden; gap: 2px; }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: var(--suave); }
+  .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .leyenda b { color: var(--texto); font-weight: 600; }
+  .medidor { height: 12px; background: #edf0f4; border-radius: 6px; overflow: hidden; }
+  .medidor span { display: block; height: 100%; border-radius: 6px; }
+  .sube-f { background: var(--sube); } .alerta-f { background: #d9922b; } .baja-f { background: var(--baja); }
   nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--linea); margin-bottom: 16px; overflow-x: auto; }
   nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; font: inherit; font-weight: 600; color: var(--suave); cursor: pointer; white-space: nowrap; }
   nav.tabs button[aria-selected="true"] { color: var(--azul); border-bottom-color: var(--oro); }
@@ -62,6 +73,7 @@
   .lista { list-style: none; margin: 0; padding: 0; }
   .lista li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0f3f6; }
   .lista li:last-child { border-bottom: 0; }
+  .lista b { white-space: nowrap; }
   .destacado { font-size: 26px; font-weight: 700; }
   .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; }
   .pill.sube { background: var(--sube-f); } .pill.baja { background: var(--baja-f); }
@@ -108,6 +120,7 @@
   const API = window.PORTAL_API || '';
   const CODIGO = (location.hash || '').replace(/^#/, '').trim();
   const ORDEN = ['Acciones', 'CEDEARs', 'Bonos', 'ONs', 'Letras', 'FCI', 'Cauciones'];
+  const COLORES = ['#0f2a44', '#2f6db5', '#c9a45c', '#5b84b8', '#1d9a78', '#9bb6d8', '#7a8796'];
   const app = document.getElementById('app');
   let datos = null, pestana = 'cartera', ultimaCarga = 0;
 
@@ -148,46 +161,92 @@
 
   // ---------- página
   function dibujar() {
-    const d = datos, r = d.resumen || {}, mep = d.mep;
+    const d = datos, k = d.kpis || {}, mep = d.mep, cau = d.caucion;
     document.getElementById('cta').innerHTML = 'Cuenta comitente<br><b style="color:#fff">' + esc(d.cuenta) + '</b>';
     document.getElementById('pie').hidden = false;
     const nombre = (d.cliente || '').trim();
     const pre = d.pre, post = d.post;
+    if (pestana === 'caucion' && !cau) pestana = 'cartera';
     let h = '<h1>' + (nombre ? esc(nombre) : 'Su cartera') + '</h1>' +
-      '<div class="sub">Precios al ' + fechaMs(d.actualizado) + ' a las ' + hora(d.actualizado) + ' · se actualizan cada 15 minutos durante la rueda</div>';
+      '<div class="sub">Precios al ' + fechaMs(d.actualizado) + ' a las ' + hora(d.actualizado) + ' · se actualizan cada 15 minutos durante la rueda · dólar MEP ' + nf(mep, 2) + '</div>';
     h += '<div class="kpis">' +
-      kpi('Valor de la cartera', ars(r.cartera), mep ? '≈ ' + usd(r.cartera / mep) + ' al MEP ' + nf(mep) : '', 'prin') +
-      kpi('Resultado de hoy', '<span class="' + cls(r.varHoy) + '">' + sig(r.varHoy) + '</span>', '<span class="' + cls(r.varPct) + '">' + pct(r.varPct) + '</span>') +
-      kpi('Resultado acumulado', '<span class="' + cls(r.pnl) + '">' + sig(r.pnl) + '</span>', r.pnlPct != null ? '<span class="' + cls(r.pnlPct) + '">' + pct(r.pnlPct) + '</span> sobre lo invertido' : '') +
-      kpi('Disponible', ars(d.dinero && d.dinero.ars), d.dinero && d.dinero.usd ? usd(d.dinero.usd) : 'en pesos') +
+      kpi('Total general', ars(k.totalARS), usd(k.totalUSD) + ' al dólar MEP', 'prin') +
+      kpi('Variación del día', '<span class="' + cls(k.varHoy) + '">' + sig(k.varHoy) + '</span>', '<span class="' + cls(k.varPct) + '">' + pct(k.varPct) + '</span> sobre la cartera') +
+      kpi('Resultado en pesos', k.plARS == null ? '—' : '<span class="' + cls(k.plARS) + '">' + sig(k.plARS) + '</span>', k.plARSPct != null ? '<span class="' + cls(k.plARSPct) + '">' + pct(k.plARSPct) + '</span> · activos en pesos' : 'sin activos en pesos') +
+      kpi('Resultado en dólares', k.plUSD == null ? '—' : '<span class="' + cls(k.plUSD) + '">' + sigU(k.plUSD) + '</span>', k.plUSDPct != null ? '<span class="' + cls(k.plUSDPct) + '">' + pct(k.plUSDPct) + '</span> · activos en dólares' : 'sin activos en dólares') +
       '</div>';
-    h += '<nav class="tabs" role="tablist">' +
-      tab('cartera', 'Cartera', '') + tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') + '</nav>';
-    h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : vistaCartera(d)) + '</section>';
+    h += '<div class="kpis chico">' +
+      kpi('Cartera (sin caución)', ars(k.cartera), 'títulos, fondos y cheques') +
+      kpi('Caución tomada', k.caucionARS || k.caucionUSD ? '<span class="baja">' + [k.caucionARS ? '−' + ars(k.caucionARS) : '', k.caucionUSD ? '−' + usd(k.caucionUSD) : ''].filter(Boolean).join(' · ') + '</span>' : '—', cau && cau.tna ? 'tasa de mercado ' + nf(cau.tna, 2) + '% TNA' : 'sin caución') +
+      kpi('Dinero en cuenta', ars(k.dineroARS), k.dineroUSD ? usd(k.dineroUSD) : 'en pesos') +
+      kpi('Cheques a acreditar', k.cheques ? ars(k.cheques) : '—', (d.cheques || []).length ? d.cheques.length + ' cheque' + (d.cheques.length > 1 ? 's' : '') : 'sin cheques pendientes') +
+      '</div>';
+    h += '<nav class="tabs" role="tablist">' + tab('cartera', 'Cartera', '') + (cau ? tab('caucion', 'Caución', '') : '') +
+      tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') + '</nav>';
+    h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : pestana === 'caucion' ? vistaCaucion(cau) : vistaCartera(d)) + '</section>';
     app.innerHTML = h;
     app.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { pestana = b.dataset.t; dibujar(); });
   }
   const kpi = (et, v, d, c) => '<div class="kpi ' + (c || '') + '"><div class="et">' + et + '</div><div class="v">' + v + '</div><div class="d">' + (d || '&nbsp;') + '</div></div>';
   const tab = (id, et, f) => '<button role="tab" data-t="' + id + '" aria-selected="' + (pestana === id) + '">' + et + (f ? '<small>' + f + '</small>' : '') + '</button>';
+  const sigU = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + 'US$ ' + nf(Math.abs(v), 2);
 
   function vistaCartera(d) {
     const ten = d.tenencias || [];
-    if (!ten.length) return '<div class="card vacio">No hay tenencias para mostrar.</div>';
+    let h = '';
+    const ef = d.efectivo || [], ch = d.cheques || [];
+    if (ef.length || ch.length) {
+      h += '<div class="card"><div class="grupo"><h3>Dinero, caución y cheques</h3></div><ul class="lista">' +
+        ef.map(x => '<li><span>' + esc(x.nombre) + '</span><b class="' + (x.importe < 0 ? 'baja' : '') + '">' + (x.mon === 'USD' ? (x.importe < 0 ? '−' : '') + usd(Math.abs(x.importe)) : (x.importe < 0 ? '−' : '') + ars(Math.abs(x.importe))) + '</b></li>').join('') +
+        ch.map(c => '<li><span>Cheque de ' + esc(c.librador || '—') + (c.acred ? ' <span class="sub">· se acredita el ' + fechaK(c.acred) + '</span>' : '') + '</span><b>' + ars(c.valor) + '</b></li>').join('') +
+        '</ul></div>';
+    }
+    if (!ten.length) return h || '<div class="card vacio">No hay tenencias para mostrar.</div>';
     const total = ten.reduce((s, x) => s + (x.valor || 0), 0);
     const grupos = {};
     ten.forEach(x => (grupos[x.clase || 'Otros'] = grupos[x.clase || 'Otros'] || []).push(x));
     const claves = Object.keys(grupos).sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99));
-    return claves.map(k => {
+    h += '<div class="card"><h2>Composición de la cartera</h2><div class="barra-comp">' +
+      claves.map((k, i) => { const v = grupos[k].reduce((s, x) => s + (x.valor || 0), 0); return '<span style="flex:' + Math.max(v, 0) + ';background:' + COLORES[i % COLORES.length] + '" title="' + esc(k) + '"></span>'; }).join('') +
+      '</div><div class="leyenda">' + claves.map((k, i) => { const v = grupos[k].reduce((s, x) => s + (x.valor || 0), 0); return '<span><i style="background:' + COLORES[i % COLORES.length] + '"></i>' + esc(k) + ' <b>' + nf(total ? v / total * 100 : 0, 1) + '%</b></span>'; }).join('') + '</div></div>';
+    return h + claves.map(k => {
       const l = grupos[k], sub = l.reduce((s, x) => s + (x.valor || 0), 0), hoy = l.reduce((s, x) => s + (x.hoy || 0), 0);
       return '<div class="card"><div class="grupo"><h3>' + esc(k) + '</h3><span>' + ars(sub) + ' · ' + nf(total ? sub / total * 100 : 0, 1) + '% · hoy <b class="' + cls(hoy) + '">' + sig(hoy) + '</b></span></div>' +
         '<table><thead><tr><th>Especie</th><th class="oc">Cantidad</th><th class="oc">Precio</th><th>Hoy</th><th>Valor</th><th class="oc">Resultado</th></tr></thead><tbody>' +
         l.map(x => '<tr><td><span class="tk">' + esc(x.t) + '</span><span class="nm">' + esc(x.n) + '</span></td>' +
           '<td class="oc">' + nf(x.cant) + '</td><td class="oc">' + precio(x.precio, x.mon) + '</td>' +
           '<td class="' + cls(x.var) + '">' + pct(x.var) + '</td><td>' + ars(x.valor) + '</td>' +
-          '<td class="oc ' + cls(x.res) + '">' + (x.res == null ? '—' : sig(x.res) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.resPct) + '</span>') + '</td></tr>').join('') +
+          '<td class="oc ' + cls(x.res) + '">' + (x.res == null ? '—' : sig(x.res) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.resPct) +
+            (x.cobrado ? ' · incluye ' + ars(x.cobrado) + ' cobrados' : '') + '</span>') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }).join('');
   }
+
+  function vistaCaucion(c) {
+    if (!c) return '<div class="card vacio">La cuenta no tiene caución tomadora.</div>';
+    const est = c.uso == null ? 'baja' : c.uso >= 100 ? 'baja' : c.uso >= 95 ? 'alerta' : 'sube';
+    let h = '<div class="kpis">' +
+      kpi('Garantía computable', ars(c.garantia), c.aforoProm != null ? 'aforo promedio ' + nf(c.aforoProm, 2) + '%' : '') +
+      kpi('Deuda a cubrir', ars(c.deuda), [c.deudaARS > 1 ? ars(c.deudaARS) + ' en pesos' : '', c.deudaUSD > 1 ? usd(c.deudaUSD) + ' en dólares' : ''].filter(Boolean).join(' + ') || 'sin deuda') +
+      kpi('Uso de la garantía', '<span class="' + est + '">' + (c.uso == null ? '—' : nf(c.uso, 2) + '%') + '</span>', c.margen >= 0 ? 'margen libre ' + ars(c.margen) : '<span class="baja">faltan ' + ars(-c.margen) + '</span>') +
+      kpi('Baja que tolera', '<span class="' + est + '">' + nf(c.tolera || 0, 2) + '%</span>', 'caída de precios antes de quedar sin margen') +
+      '</div>';
+    const u = Math.min(Math.max(c.uso == null ? 100 : c.uso, 0), 100);
+    h += '<div class="card"><h2>Uso de la garantía</h2><div class="medidor"><span class="' + est + '-f" style="width:' + u + '%"></span></div>' +
+      '<div class="sub" style="margin-top:6px">Por debajo de 95% hay margen; entre 95% y 100%, conviene reforzar la garantía; desde 100%, la deuda supera lo que computa como garantía.</div></div>';
+    h += '<div class="card"><h2>Caución tomadora</h2><ul class="lista">' +
+      (c.tomadaARS ? '<li><span>Tomada en pesos</span><b>' + ars(c.tomadaARS) + '</b></li>' : '') +
+      (c.tomadaUSD ? '<li><span>Tomada en dólares</span><b>' + usd(c.tomadaUSD) + '</b></li>' : '') +
+      (c.tna ? '<li><span>Tasa de caución de mercado' + (c.plazo ? ' <span class="sub">(' + esc(plazoCaucion(c.plazo)) + ')</span>' : '') + '</span><b>' + nf(c.tna, 2) + '% TNA</b></li>' : '') +
+      (c.costoMes ? '<li><span>Costo estimado por mes de la deuda en pesos <span class="sub">a esa tasa</span></span><b>' + ars(c.costoMes) + '</b></li>' : '') +
+      '</ul></div>';
+    if (c.especies && c.especies.length) h += '<div class="card"><h2>Qué computa como garantía</h2><table><thead><tr><th>Especie</th><th class="oc">Valor</th><th>Aforo</th><th>Computa</th></tr></thead><tbody>' +
+      c.especies.map(x => '<tr><td><span class="tk">' + esc(x.ticker) + '</span><span class="nm">' + esc(x.nombre) + '</span></td><td class="oc">' + ars(x.valor) + '</td><td>' + nf(x.aforo, 0) + '%</td><td>' + ars(x.computa) + '</td></tr>').join('') +
+      '</tbody></table>' + (c.fuera && c.fuera.length ? '<div class="sub" style="margin-top:8px">No computan como garantía: ' + c.fuera.map(esc).join(', ') + '.</div>' : '') + '</div>';
+    h += '<div class="sub">La garantía computable es el valor de mercado de cada especie multiplicado por su aforo, según la Circular N°3572. La deuda a cubrir es el saldo deudor de la cuenta, caución incluida.</div>';
+    return h;
+  }
+  const plazoCaucion = p => { const m = String(p).match(/(\d+)/); return m ? 'plazo ' + (+m[1]) + ' día' + (+m[1] > 1 ? 's' : '') : p; };
 
   function encabezado(inf, titulo) {
     const viejo = inf.fecha !== hoyK();
