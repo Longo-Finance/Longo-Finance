@@ -103,7 +103,7 @@ function actualizarPrecios() {   // la llama el disparador
 
 // Pedidos puntuales desde el repositorio: para generar un informe ya, sin pasar por el menú, se cambia el valor de su clave
 // (por ejemplo, la fecha del pedido). El disparador de precios lo ve en menos de 15 minutos y lo corre una sola vez.
-const PEDIDOS = { semanal: '2026-12-20' };
+const PEDIDOS = { semanal: '2026-12-20b' };
 function pedidosPendientes_() {
   const P = PropertiesService.getScriptProperties();
   const tareas = { semanal: () => generarInforme_('semanal', true), premarket: () => generarInforme_('premarket', true),
@@ -582,8 +582,12 @@ function fueraDeRueda_() {
 }
 
 function macro_() {
-  let m = tvScan_(MACRO.map(x => x[0]), ['close', 'change', 'Perf.W', 'Perf.1M']);
-  if (!Object.keys(m).length) m = tvScan_(MACRO.map(x => x[0]), ['close', 'change']);   // por si TradingView rechaza las columnas de rendimiento
+  let m = {};
+  for (let i = 0; i < 3 && !Object.keys(m).length; i++) {   // TradingView a veces rechaza un pedido suelto: hasta tres intentos
+    if (i) Utilities.sleep(4000);
+    m = tvScan_(MACRO.map(x => x[0]), ['close', 'change', 'Perf.W', 'Perf.1M']);
+    if (!Object.keys(m).length) m = tvScan_(MACRO.map(x => x[0]), ['close', 'change']);   // por si rechaza las columnas de rendimiento
+  }
   const n_ = v => typeof v === 'number' && isFinite(v) ? v : null;
   return MACRO.map(([s, n, g]) => ({ nombre: n, grupo: g, valor: m[s] ? m[s].close : null, var: m[s] ? m[s].change : null,
     sem: m[s] ? n_(m[s]['Perf.W']) : null, mes: m[s] ? n_(m[s]['Perf.1M']) : null }));
@@ -1264,7 +1268,8 @@ function armarSemanal_(ss) {
   const totAp = cuentas.reduce((s, c) => s + c.aporte, 0), totV0 = filas.reduce((s, x) => s + x.v0, 0);
   const ced = cedearsUS_(pos), us = tvEEUU_([...new Set(ced.concat(ADRS))]);
   const serie = hist.filter(h => h.fecha >= (ini ? ini.fecha : '0') && h.fecha <= corte).reverse()
-    .map(h => ({ fecha: h.fecha, riesgo: h.riesgo ? h.riesgo.valor : null, merval: h.merval ? h.merval.valor : null, mep: h.mep }));
+    .map(h => ({ fecha: h.fecha, riesgo: h.riesgo ? h.riesgo.valor : null, merval: h.merval ? h.merval.valor : null, mep: h.mep }))
+    .filter((h, i, a) => i === a.length - 1 || a[i + 1].fecha !== h.fecha);   // el historial guarda varias fotos por día: queda la última
   return {
     tipo: 'semanal', fecha: hoyK_(), generado: Date.now(),
     periodo: { desde: usaNasini ? 'Resumen Nasini ' + cfg_(ss).getRange(CFG.tenencias).getDisplayValue() : ini.fecha, hasta: corte, baseNasini: usaNasini },
