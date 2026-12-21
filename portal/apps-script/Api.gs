@@ -3,7 +3,8 @@
  *
  * Proyecto de Apps Script aparte de "Carteras en vivo": corre con la cuenta del dueño y lo puede llamar cualquiera, sin
  * iniciar sesión. Recibe el código del link personal del cliente (?codigo=...), lo busca en la hoja "Clientes" de la planilla
- * y, si está activo, devuelve solo la foto de esa cuenta (hoja "Portal", la arma Portal.gs del proyecto principal).
+ * y, si está activo, devuelve solo la foto de esa cuenta (hoja "Portal", la arma Portal.gs del proyecto principal). Si el
+ * mismo código figura en varias filas (un cliente con varias cuentas), devuelve las fotos de todas: { varias: true, cuentas }.
  * Con cualquier otro código devuelve el mismo error, sin decir si existe o si está desactivado.
  *
  * El ID de la planilla lo escribe la publicación automática en Config.gs (variable PLANILLA_ID del repositorio);
@@ -25,13 +26,20 @@ function datos_(c) {
   try {
     const ss = SpreadsheetApp.openById(planillaId_());
     const C = ss.getSheetByName('Clientes'), P = ss.getSheetByName('Portal');
-    const fila = C && C.getLastRow() > 1 ? C.getRange(2, 1, C.getLastRow() - 1, 4).getValues().find(r => String(r[2]).trim() === c) : null;
-    if (!fila || !String(fila[0]).trim() || /^no$/i.test(String(fila[3]).trim())) out = { ok: false, error: NO_VALIDO };
+    // Un mismo código puede estar en varias filas: un cliente con varias cuentas entra a todas con un solo link.
+    const filas = C && C.getLastRow() > 1 ? C.getRange(2, 1, C.getLastRow() - 1, 4).getValues()
+      .filter(r => String(r[2]).trim() === c && String(r[0]).trim() && !/^no$/i.test(String(r[3]).trim())) : [];
+    if (!filas.length) out = { ok: false, error: NO_VALIDO };
     else {
-      const cta = String(fila[0]).trim();
-      const foto = P && P.getLastRow() > 1 ? P.getRange(2, 1, P.getLastRow() - 1, 3).getValues().find(r => String(r[0]).trim() === cta) : null;
-      if (!foto) out = { ok: false, error: 'Sus datos se están preparando. Vuelva a intentar en unos minutos.' };
-      else { out = JSON.parse(foto[2]); out.ok = true; if (fila[1]) out.cliente = String(fila[1]); }
+      const fotos = P && P.getLastRow() > 1 ? P.getRange(2, 1, P.getLastRow() - 1, 3).getValues() : [];
+      const cuentas = filas.map(f => {
+        const cta = String(f[0]).trim(), foto = fotos.find(r => String(r[0]).trim() === cta);
+        if (!foto) return null;
+        const d = JSON.parse(foto[2]); if (f[1]) d.cliente = String(f[1]); return d;
+      }).filter(Boolean);
+      if (!cuentas.length) out = { ok: false, error: 'Sus datos se están preparando. Vuelva a intentar en unos minutos.' };
+      else if (cuentas.length === 1) { out = cuentas[0]; out.ok = true; }
+      else out = { ok: true, varias: true, cliente: cuentas[0].cliente, cuentas };
     }
   } catch (err) {
     console.warn('Portal: ' + err.message);

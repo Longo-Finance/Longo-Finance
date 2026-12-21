@@ -37,6 +37,11 @@
   .sube { color: var(--sube); } .baja { color: var(--baja); }
   .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
   .alerta { color: #a15c00; }
+  .selector { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e6ebf1; padding: 4px; border-radius: 10px; margin: 14px 0 0; }
+  .selector button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--suave); padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+  .selector button[aria-selected="true"] { background: #fff; color: var(--azul); box-shadow: 0 1px 2px rgba(15,42,68,.15); }
+  tr.ir { cursor: pointer; } tr.ir:hover td { background: #f7f9fb; }
+  td.flecha { color: var(--suave); font-size: 20px; width: 20px; }
   .kpis.chico { margin-top: -8px; }
   .kpis.chico .kpi { background: transparent; padding: 10px 14px; }
   .kpis.chico .kpi .v { font-size: 17px; }
@@ -92,6 +97,7 @@
     .oc { display: none; }
     nav.tabs button { padding: 10px 9px; font-size: 14px; }
     nav.tabs small { display: none; }
+    .selector button { font-size: 13px; padding: 6px 10px; }
     .nm { max-width: 150px; }
     main { padding: 16px 14px 30px; }
   }
@@ -122,7 +128,7 @@
   const ORDEN = ['Acciones', 'CEDEARs', 'Bonos', 'ONs', 'Letras', 'FCI', 'Cauciones'];
   const COLORES = ['#0f2a44', '#2f6db5', '#c9a45c', '#5b84b8', '#1d9a78', '#9bb6d8', '#7a8796'];
   const app = document.getElementById('app');
-  let datos = null, pestana = 'cartera', ultimaCarga = 0;
+  let datos = null, grupo = null, cuentaSel = 'todas', pestana = 'cartera', ultimaCarga = 0;
 
   // ---------- formato
   const nf = (v, d) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('es-AR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
@@ -153,7 +159,9 @@
       const r = await fetch(API + '?codigo=' + encodeURIComponent(CODIGO), { cache: 'no-store' });
       const d = await r.json();
       if (!d.ok) { if (!datos) mensaje('No pudimos mostrar su cartera', d.error || 'Vuelva a intentar en unos minutos.'); return; }
-      datos = d; ultimaCarga = Date.now(); dibujar();
+      if (d.varias) { grupo = d; datos = d.cuentas[0]; if (cuentaSel !== 'todas' && !d.cuentas.some(c => c.cuenta === cuentaSel)) cuentaSel = 'todas'; }
+      else { grupo = null; datos = d; }
+      ultimaCarga = Date.now(); dibujar();
     } catch (e) {
       if (!datos) mensaje('Sin conexión', 'No pudimos obtener sus datos. Revise su conexión y vuelva a intentar.');
     }
@@ -161,31 +169,75 @@
 
   // ---------- página
   function dibujar() {
-    const d = datos, k = d.kpis || {}, mep = d.mep, cau = d.caucion;
-    document.getElementById('cta').innerHTML = 'Cuenta comitente<br><b style="color:#fff">' + esc(d.cuenta) + '</b>';
+    document.getElementById('cta').innerHTML = grupo ? 'Cuentas comitentes<br><b style="color:#fff">' + grupo.cuentas.map(c => esc(c.cuenta)).join(' · ') + '</b>'
+      : 'Cuenta comitente<br><b style="color:#fff">' + esc(datos.cuenta) + '</b>';
+    if (grupo && cuentaSel === 'todas') return dibujarTodas();
+    if (grupo) datos = grupo.cuentas.find(c => c.cuenta === cuentaSel) || grupo.cuentas[0];
+    dibujarCuenta(datos);
+  }
+  function selector() {
+    if (!grupo) return '';
+    return '<div class="selector" role="tablist">' + [['todas', 'Todas las cuentas']].concat(grupo.cuentas.map(c => [c.cuenta, 'Cuenta ' + c.cuenta]))
+      .map(x => '<button data-c="' + esc(x[0]) + '" aria-selected="' + (cuentaSel === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+  }
+  function enlazarSelector() { app.querySelectorAll('.selector button, [data-ir]').forEach(b => b.onclick = () => { cuentaSel = b.dataset.c || b.dataset.ir; dibujar(); window.scrollTo(0, 0); }); }
+  function filaKpis(k, tna) {
+    return '<div class="kpis">' +
+      kpi('Total general', ars(k.totalARS), usd(k.totalUSD) + ' al dólar MEP', 'prin') +
+      kpi('Variación del día', '<span class="' + cls(k.varHoy) + '">' + sig(k.varHoy) + '</span>', '<span class="' + cls(k.varPct) + '">' + pct(k.varPct) + '</span> sobre la cartera') +
+      kpi('Resultado en pesos', k.plARS == null ? '—' : '<span class="' + cls(k.plARS) + '">' + sig(k.plARS) + '</span>', k.plARSPct != null ? '<span class="' + cls(k.plARSPct) + '">' + pct(k.plARSPct) + '</span> · activos en pesos' : 'sin activos en pesos') +
+      kpi('Resultado en dólares', k.plUSD == null ? '—' : '<span class="' + cls(k.plUSD) + '">' + sigU(k.plUSD) + '</span>', k.plUSDPct != null ? '<span class="' + cls(k.plUSDPct) + '">' + pct(k.plUSDPct) + '</span> · activos en dólares' : 'sin activos en dólares') +
+      '</div><div class="kpis chico">' +
+      kpi('Cartera (sin caución)', ars(k.cartera), 'títulos, fondos y cheques') +
+      kpi('Caución tomada', k.caucionARS || k.caucionUSD ? '<span class="baja">' + [k.caucionARS ? '−' + ars(k.caucionARS) : '', k.caucionUSD ? '−' + usd(k.caucionUSD) : ''].filter(Boolean).join(' · ') + '</span>' : '—', tna ? 'tasa de mercado ' + nf(tna, 2) + '% TNA' : 'sin caución') +
+      kpi('Dinero en cuenta', ars(k.dineroARS), k.dineroUSD ? usd(k.dineroUSD) : 'en pesos') +
+      kpi('Cheques a acreditar', k.cheques ? ars(k.cheques) : '—', k.nCheques ? k.nCheques + ' cheque' + (k.nCheques > 1 ? 's' : '') : 'sin cheques pendientes') +
+      '</div>';
+  }
+  // Varias cuentas del mismo cliente: totales sumados y una fila por cuenta.
+  function dibujarTodas() {
+    const cs = grupo.cuentas, K = cs.map(c => c.kpis || {}), S = f => K.reduce((s, k) => s + (f(k) || 0), 0);
+    const costo = (pl, p) => pl != null && p ? pl / (p / 100) : 0;
+    const k = { totalARS: S(k => k.totalARS), totalUSD: S(k => k.totalUSD), cartera: S(k => k.cartera), caucionARS: S(k => k.caucionARS), caucionUSD: S(k => k.caucionUSD),
+      dineroARS: S(k => k.dineroARS), dineroUSD: S(k => k.dineroUSD), cheques: S(k => k.cheques), varHoy: S(k => k.varHoy), nCheques: cs.reduce((s, c) => s + (c.cheques || []).length, 0) };
+    const base = S(k => (k.cartera || 0) - (k.varHoy || 0)); k.varPct = base ? k.varHoy / base * 100 : null;
+    const conA = K.filter(k => k.plARS != null), conU = K.filter(k => k.plUSD != null);
+    if (conA.length) { k.plARS = conA.reduce((s, k) => s + k.plARS, 0); const c = conA.reduce((s, k) => s + costo(k.plARS, k.plARSPct), 0); k.plARSPct = c ? k.plARS / c * 100 : null; }
+    if (conU.length) { k.plUSD = conU.reduce((s, k) => s + k.plUSD, 0); const c = conU.reduce((s, k) => s + costo(k.plUSD, k.plUSDPct), 0); k.plUSDPct = c ? k.plUSD / c * 100 : null; }
+    const tna = (cs.find(c => c.caucion && c.caucion.tna) || {}).caucion;
+    const act = Math.max.apply(null, cs.map(c => c.actualizado || 0)), nombre = (grupo.cliente || '').trim();
+    document.getElementById('pie').hidden = false;
+    let h = '<h1>' + (nombre ? esc(nombre) : 'Sus cuentas') + '</h1>' +
+      '<div class="sub">Precios al ' + fechaMs(act) + ' a las ' + hora(act) + ' · se actualizan cada 15 minutos durante la rueda · dólar MEP ' + nf(cs[0].mep, 2) + '</div>' +
+      selector() + filaKpis(k, tna && tna.tna);
+    h += '<div class="card"><h2>Sus cuentas <small>elija una para ver tenencias, caución e informes</small></h2><table><thead><tr><th>Cuenta</th><th>Total general</th><th>Hoy</th>' +
+      '<th class="oc">Resultado en pesos</th><th class="oc">Resultado en dólares</th><th class="oc">Uso de la garantía</th><th></th></tr></thead><tbody>' +
+      cs.map(c => { const x = c.kpis || {}, u = c.caucion && c.caucion.uso;
+        return '<tr class="ir" data-ir="' + esc(c.cuenta) + '"><td class="tk">' + esc(c.cuenta) + '</td><td>' + ars(x.totalARS) + '<span class="nm" style="text-align:right;max-width:none">' + usd(x.totalUSD) + '</span></td>' +
+          '<td class="' + cls(x.varHoy) + '">' + sig(x.varHoy) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.varPct) + '</span></td>' +
+          '<td class="oc ' + cls(x.plARS) + '">' + (x.plARS == null ? '—' : sig(x.plARS)) + '</td><td class="oc ' + cls(x.plUSD) + '">' + (x.plUSD == null ? '—' : sigU(x.plUSD)) + '</td>' +
+          '<td class="oc">' + (u == null ? '—' : '<span class="' + (u >= 100 ? 'baja' : u >= 95 ? 'alerta' : 'sube') + '">' + nf(u, 2) + '%</span>') + '</td><td class="flecha">›</td></tr>'; }).join('') +
+      '</tbody></table></div>';
+    const ten = [].concat.apply([], cs.map(c => c.tenencias || []));
+    if (ten.length) h += composicion(ten, 'Composición de todas las cuentas');
+    app.innerHTML = h;
+    enlazarSelector();
+  }
+  function dibujarCuenta(d) {
+    const k = Object.assign({ nCheques: (d.cheques || []).length }, d.kpis || {}), mep = d.mep, cau = d.caucion;
     document.getElementById('pie').hidden = false;
     const nombre = (d.cliente || '').trim();
     const pre = d.pre, post = d.post;
     if (pestana === 'caucion' && !cau) pestana = 'cartera';
     let h = '<h1>' + (nombre ? esc(nombre) : 'Su cartera') + '</h1>' +
       '<div class="sub">Precios al ' + fechaMs(d.actualizado) + ' a las ' + hora(d.actualizado) + ' · se actualizan cada 15 minutos durante la rueda · dólar MEP ' + nf(mep, 2) + '</div>';
-    h += '<div class="kpis">' +
-      kpi('Total general', ars(k.totalARS), usd(k.totalUSD) + ' al dólar MEP', 'prin') +
-      kpi('Variación del día', '<span class="' + cls(k.varHoy) + '">' + sig(k.varHoy) + '</span>', '<span class="' + cls(k.varPct) + '">' + pct(k.varPct) + '</span> sobre la cartera') +
-      kpi('Resultado en pesos', k.plARS == null ? '—' : '<span class="' + cls(k.plARS) + '">' + sig(k.plARS) + '</span>', k.plARSPct != null ? '<span class="' + cls(k.plARSPct) + '">' + pct(k.plARSPct) + '</span> · activos en pesos' : 'sin activos en pesos') +
-      kpi('Resultado en dólares', k.plUSD == null ? '—' : '<span class="' + cls(k.plUSD) + '">' + sigU(k.plUSD) + '</span>', k.plUSDPct != null ? '<span class="' + cls(k.plUSDPct) + '">' + pct(k.plUSDPct) + '</span> · activos en dólares' : 'sin activos en dólares') +
-      '</div>';
-    h += '<div class="kpis chico">' +
-      kpi('Cartera (sin caución)', ars(k.cartera), 'títulos, fondos y cheques') +
-      kpi('Caución tomada', k.caucionARS || k.caucionUSD ? '<span class="baja">' + [k.caucionARS ? '−' + ars(k.caucionARS) : '', k.caucionUSD ? '−' + usd(k.caucionUSD) : ''].filter(Boolean).join(' · ') + '</span>' : '—', cau && cau.tna ? 'tasa de mercado ' + nf(cau.tna, 2) + '% TNA' : 'sin caución') +
-      kpi('Dinero en cuenta', ars(k.dineroARS), k.dineroUSD ? usd(k.dineroUSD) : 'en pesos') +
-      kpi('Cheques a acreditar', k.cheques ? ars(k.cheques) : '—', (d.cheques || []).length ? d.cheques.length + ' cheque' + (d.cheques.length > 1 ? 's' : '') : 'sin cheques pendientes') +
-      '</div>';
+    h += selector() + filaKpis(k, cau && cau.tna);
     h += '<nav class="tabs" role="tablist">' + tab('cartera', 'Cartera', '') + (cau ? tab('caucion', 'Caución', '') : '') +
       tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') + '</nav>';
     h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : pestana === 'caucion' ? vistaCaucion(cau) : vistaCartera(d)) + '</section>';
     app.innerHTML = h;
     app.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { pestana = b.dataset.t; dibujar(); });
+    enlazarSelector();
   }
   const kpi = (et, v, d, c) => '<div class="kpi ' + (c || '') + '"><div class="et">' + et + '</div><div class="v">' + v + '</div><div class="d">' + (d || '&nbsp;') + '</div></div>';
   const tab = (id, et, f) => '<button role="tab" data-t="' + id + '" aria-selected="' + (pestana === id) + '">' + et + (f ? '<small>' + f + '</small>' : '') + '</button>';
@@ -206,9 +258,7 @@
     const grupos = {};
     ten.forEach(x => (grupos[x.clase || 'Otros'] = grupos[x.clase || 'Otros'] || []).push(x));
     const claves = Object.keys(grupos).sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99));
-    h += '<div class="card"><h2>Composición de la cartera</h2><div class="barra-comp">' +
-      claves.map((k, i) => { const v = grupos[k].reduce((s, x) => s + (x.valor || 0), 0); return '<span style="flex:' + Math.max(v, 0) + ';background:' + COLORES[i % COLORES.length] + '" title="' + esc(k) + '"></span>'; }).join('') +
-      '</div><div class="leyenda">' + claves.map((k, i) => { const v = grupos[k].reduce((s, x) => s + (x.valor || 0), 0); return '<span><i style="background:' + COLORES[i % COLORES.length] + '"></i>' + esc(k) + ' <b>' + nf(total ? v / total * 100 : 0, 1) + '%</b></span>'; }).join('') + '</div></div>';
+    h += composicion(ten, 'Composición de la cartera');
     return h + claves.map(k => {
       const l = grupos[k], sub = l.reduce((s, x) => s + (x.valor || 0), 0), hoy = l.reduce((s, x) => s + (x.hoy || 0), 0);
       return '<div class="card"><div class="grupo"><h3>' + esc(k) + '</h3><span>' + ars(sub) + ' · ' + nf(total ? sub / total * 100 : 0, 1) + '% · hoy <b class="' + cls(hoy) + '">' + sig(hoy) + '</b></span></div>' +
@@ -220,6 +270,16 @@
             (x.cobrado ? ' · incluye ' + ars(x.cobrado) + ' cobrados' : '') + '</span>') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }).join('');
+  }
+
+  function composicion(ten, titulo) {
+    const total = ten.reduce((s, x) => s + (x.valor || 0), 0), grupos = {};
+    ten.forEach(x => (grupos[x.clase || 'Otros'] = grupos[x.clase || 'Otros'] || []).push(x));
+    const claves = Object.keys(grupos).sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99));
+    const v = k => grupos[k].reduce((s, x) => s + (x.valor || 0), 0);
+    return '<div class="card"><h2>' + titulo + '</h2><div class="barra-comp">' +
+      claves.map((k, i) => '<span style="flex:' + Math.max(v(k), 0) + ';background:' + COLORES[i % COLORES.length] + '" title="' + esc(k) + '"></span>').join('') +
+      '</div><div class="leyenda">' + claves.map((k, i) => '<span><i style="background:' + COLORES[i % COLORES.length] + '"></i>' + esc(k) + ' <b>' + nf(total ? v(k) / total * 100 : 0, 1) + '%</b></span>').join('') + '</div></div>';
   }
 
   function vistaCaucion(c) {

@@ -228,5 +228,8 @@ recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
 - Para cortarle el acceso: poner `No` en la columna *Activo* (tarda hasta un minuto). Para darle un link nuevo, borrar su
   código y su link y volver a usar la opción del menú.
 - La columna *Cliente* es el nombre que ve el cliente en la página; se puede editar.
+- Un cliente con varias cuentas (por ejemplo, 11200 y 11710): copiar el código de una de sus cuentas en la columna
+  *Código* de las otras. Con ese único link ve "Todas las cuentas" (totales sumados y un resumen por cuenta) y puede
+  abrir cada cuenta por separado. El link que tenía la otra cuenta deja de funcionar.
 - Cuando haya dominio propio: agregar el archivo `portal/web/CNAME` con el dominio, configurarlo en Settings → Pages y
   cargar la propiedad del script `PORTAL_URL` en la planilla con la dirección nueva; los links viejos siguen funcionando.
