@@ -2295,8 +2295,8 @@ function comprasWeb_(ss, lines) {
 function preciosEEUU_(syms) {
   if (!syms.length) return {};
   const cache = CacheService.getScriptCache(), out = {}, faltan = [];
-  const c = cache.getAll(syms.map(s => 'usHoy2|' + s));
-  syms.forEach(s => { const x = c['usHoy2|' + s]; if (x) out[s] = JSON.parse(x); else faltan.push(s); });
+  const c = cache.getAll(syms.map(s => 'usHoy3|' + s));
+  syms.forEach(s => { const x = c['usHoy3|' + s]; if (x) out[s] = JSON.parse(x); else faltan.push(s); });
   if (!faltan.length) return out;
   const tv = tvEEUU_(faltan.map(s => s.replace('-', '.')));
   faltan.forEach(s => { const x = tv[s.replace('-', '.')]; if (x && x.close > 0) out[s] = { p: x.close, chg: typeof x.change === 'number' ? x.change : null }; });
@@ -2304,11 +2304,16 @@ function preciosEEUU_(syms) {
   if (sinTv.length) {
     const res = UrlFetchApp.fetchAll(sinTv.map(s => ({ url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(s) + '?range=5d&interval=1d',
       muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } })));
-    res.forEach((r, i) => { try { const m = JSON.parse(r.getContentText()).chart.result[0].meta, p = m.regularMarketPrice, a = m.previousClose || m.chartPreviousClose;
+    // Con range=5d, chartPreviousClose es el cierre de hace 6 ruedas (daba la variación semanal): la referencia es
+    // el último cierre diario anterior al día de la cotización actual.
+    const diaNY = t => Utilities.formatDate(new Date(t * 1000), 'America/New_York', 'yyyy-MM-dd');
+    res.forEach((r, i) => { try { const x = JSON.parse(r.getContentText()).chart.result[0], m = x.meta, p = m.regularMarketPrice;
+      const hoyNY = diaNY(m.regularMarketTime || Date.now() / 1000), q = ((x.indicators || {}).quote || [{}])[0].close || [];
+      let a = null; (x.timestamp || []).forEach((t, j) => { if (diaNY(t) < hoyNY && q[j] > 0) a = q[j]; });
       if (p > 0) out[sinTv[i]] = { p, chg: a > 0 ? (p / a - 1) * 100 : null }; } catch (e) {} });
   }
   const guardar = {};
-  faltan.forEach(s => { if (out[s]) guardar['usHoy2|' + s] = JSON.stringify(out[s]); });
+  faltan.forEach(s => { if (out[s]) guardar['usHoy3|' + s] = JSON.stringify(out[s]); });
   if (Object.keys(guardar).length) cache.putAll(guardar, 600);
   return out;
 }
