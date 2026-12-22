@@ -97,10 +97,35 @@ function dispararRobot_(hoy, manual) {
   // Movimientos desde el día anterior al último archivo cargado (como la Mac); si nunca se cargó, los últimos 7 días.
   const desde = ultima ? Utilities.formatDate(new Date(new Date(ultima + 'T12:00:00-03:00').getTime() - 86400000), TZ, 'yyyy-MM-dd') : '';
   ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches',
-    { ref: GH_RAMA, inputs: { desde: desde, mensual: mesPendiente_() } });
+    { ref: GH_RAMA, inputs: { desde: desde, mensual: mesPendiente_(), periodo: periodoPendiente_() } });
   const d = JSON.parse(P.getProperty('NASINI_GH_DIA') || '{}');
   P.setProperty('NASINI_GH_DIA', JSON.stringify({ fecha: hoy, n: (d.fecha === hoy ? d.n : 0) + (manual ? 0 : 1), pendiente: true,
     desde: Date.now() }));
+}
+
+// Desde el 15 de enero, abril, julio y octubre (ya salió la inflación): el trimestre cerrado (y en enero, el año),
+// si su carpeta en "Nasini automático/periodos" todavía no tiene los informes.
+function periodoPendiente_() {
+  const h = new Date(), mes = +Utilities.formatDate(h, TZ, 'M'), dia = +Utilities.formatDate(h, TZ, 'd'), anio = +Utilities.formatDate(h, TZ, 'yyyy');
+  if ([1, 4, 7, 10].indexOf(mes) < 0 || dia < 15) return '';
+  const pa = mes === 1 ? anio - 1 : anio, nombres = [pa + '-T' + (mes === 1 ? 4 : (mes - 1) / 3)].concat(mes === 1 ? [String(pa)] : []);
+  const c = carpetaNasini_(), per = c && subcarpeta_(c, 'periodos', false);
+  return nombres.filter(n => { const x = per && subcarpeta_(per, n, false); return !(x && x.searchFiles("title contains 'Informe ' and mimeType = 'application/pdf'").hasNext()); }).join(',');
+}
+// Menú: informes trimestrales o anuales de períodos ya cerrados (por ejemplo, trimestres anteriores), con el robot de GitHub.
+function informesPeriodoGitHub() {
+  const ui = SpreadsheetApp.getUi();
+  if (!ghToken_()) return ui.alert('Primero: menú Carteras → "Conectar el robot de GitHub".');
+  const r = ui.prompt('Informes trimestrales o anuales', 'Períodos separados por coma. Trimestre: 2026-T3 (julio a septiembre). Año: 2026.\n' +
+    'El robot entra a Nasini, arma los PDF y la planilla los guarda en Drive y en el portal (unos 15 minutos por período).', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const lista = r.getResponseText().split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+  if (!lista.length || lista.some(x => !/^\d{4}(-T[1-4])?$/.test(x))) return ui.alert('Formato: 2026-T3 para un trimestre o 2026 para el año, separados por coma.');
+  try {
+    ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: GH_RAMA, inputs: { desde: '', mensual: '', periodo: lista.join(',') } });
+    ui.alert('Informes trimestrales o anuales', 'Listo: el robot ya está corriendo (' + lista.join(', ') + '). Los informes aparecen en la carpeta ' +
+      '"Nasini automático/periodos" y en el portal de clientes cuando la planilla traiga el resultado.', ui.ButtonSet.OK);
+  } catch (e) { ui.alert('Informes trimestrales o anuales', 'No se pudo disparar: ' + e.message, ui.ButtonSet.OK); }
 }
 
 // Mes anterior, los primeros 5 días del mes, si su carpeta mensual todavía no tiene datos.json.
@@ -160,7 +185,8 @@ function guardarArtefactos_(run) {
   return n;
 }
 
-// Guarda los archivos del resultado: nasini_AAAAMMDD.json en la carpeta y mensual/AAAA-MM/… en sus subcarpetas.
+// Guarda los archivos del resultado: nasini_AAAAMMDD.json en la carpeta, mensual/AAAA-MM/… y periodos/<2026-T3 | 2026>/…
+// (datos, posiciones y los PDF de los informes trimestrales o anuales) en sus subcarpetas.
 // Si ya hay un archivo con el mismo nombre, lo reemplaza (la carga detecta que cambió).
 function guardarEnNasini_(blobs) {
   let carpeta = carpetaNasini_();
@@ -169,22 +195,31 @@ function guardarEnNasini_(blobs) {
     carpeta = (eq.hasNext() ? eq.next() : DriveApp.getRootFolder()).createFolder(NASINI_CARPETA);
     PropertiesService.getScriptProperties().setProperty('NASINI_CARPETA_ID', carpeta.getId());
   }
-  let n = 0;
+  let n = 0, informes = false;
   blobs.forEach(b => {
     const partes = String(b.getName()).replace(/\\/g, '/').split('/').filter(Boolean);
     const nombre = partes.pop();
-    if (!nombre || nombre.startsWith('.') || /\.pdf$/i.test(nombre)) return;
+    const periodo = partes[0] === 'periodos' && partes.length === 2 && /^\d{4}(-T[1-4])?$/.test(partes[1]);
+    if (!nombre || nombre.startsWith('.') || (/\.pdf$/i.test(nombre) && !(periodo && /^Informe /.test(nombre)))) return;
     const raiz = partes.length === 0 && /^nasini_\d{8}\.json$/.test(nombre);
     const mensual = partes[0] === 'mensual' && partes.length === 2 && /^\d{4}-\d\d$/.test(partes[1]);
-    if (!raiz && !mensual) return;
+    if (!raiz && !mensual && !periodo) return;
     let destino = carpeta;
     partes.forEach(p => { destino = subcarpeta_(destino, p, true); });
+    if (/\.pdf$/i.test(nombre)) {   // informe armado: se reemplaza el anterior del mismo nombre
+      const ya = destino.getFilesByName(nombre);
+      while (ya.hasNext()) ya.next().setTrashed(true);
+      destino.createFile(b.copyBlob().setName(nombre).setContentType('application/pdf'));
+      n++; informes = true;
+      return;
+    }
     const ya = destino.getFilesByName(nombre), texto = b.getDataAsString('UTF-8');
     const tipo = /\.json$/.test(nombre) ? 'application/json' : 'text/plain';
     if (ya.hasNext()) ya.next().setContent(texto); else destino.createFile(nombre, texto, tipo);
     n++;
   });
   limpiarNasini_(carpeta);
+  if (informes) try { indexarInformes_(SpreadsheetApp.getActive(), true); } catch (e) { console.warn('Informes del portal: ' + e.message); }
   return n;
 }
 // Lo que antes borraba la Mac: archivos diarios de más de 7 días y datos mensuales de más de 13 meses (van a la papelera).

@@ -20,6 +20,10 @@ on:
         description: "Mes AAAA-MM del que bajar los datos del informe mensual (vacío: ninguno)"
         required: false
         default: ""
+      periodo:
+        description: "Informes trimestrales o anuales a armar, separados por coma: 2026-T3,2026-T2 o 2026 (vacío: ninguno)"
+        required: false
+        default: ""
 
 concurrency:
   group: nasini-robot
@@ -32,7 +36,7 @@ jobs:
   nasini:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     env:
       TZ: America/Argentina/Buenos_Aires
       NASINI_USUARIO: ${{ secrets.NASINI_USUARIO }}
@@ -41,6 +45,7 @@ jobs:
       NASINI_SALIDA: /tmp/nasini/trabajo
       DESDE: ${{ inputs.desde }}
       MES: ${{ inputs.mensual }}
+      PERIODO: ${{ inputs.periodo }}
     steps:
       - uses: actions/checkout@v5
 
@@ -63,9 +68,19 @@ jobs:
         if: ${{ !cancelled() && inputs.mensual != '' }}
         run: python nasini-auto/nasini.py mensual --mes "$MES"
 
-      - name: Resultado para la planilla (sin PDF)
+      - name: Informes trimestrales o anuales
+        if: ${{ !cancelled() && inputs.periodo != '' }}
+        run: |
+          ok=0
+          for p in $(echo "$PERIODO" | tr ',' ' '); do
+            echo "== $p"
+            python nasini-auto/nasini.py periodo --periodo "$p" || ok=1
+          done
+          exit $ok
+
+      - name: Resultado para la planilla (sin PDF, salvo los informes armados)
         if: ${{ !cancelled() }}
-        run: find "$NASINI_DRIVE" -type f \( -name '*.pdf' -o -name '.*' \) -delete 2>/dev/null || true
+        run: find "$NASINI_DRIVE" -type f \( \( -name '*.pdf' ! -path '*/periodos/*/Informe *' \) -o -name '.*' -o -name '*.html' \) -delete 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

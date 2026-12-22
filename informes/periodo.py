@@ -14,7 +14,7 @@ perspectivas del año siguiente (perspectivas_AAAA.json, junto a este archivo).
 Los PDF se llaman "Informe 4º trimestre 2026 - <cliente> (cta N).pdf" / "Informe anual 2026 - …": así el portal de
 clientes los reconoce y se los muestra a cada cuenta.
 """
-import argparse, collections, datetime as dt, html, json, math, pathlib, re, sys, urllib.request
+import argparse, collections, datetime as dt, html, json, math, os, pathlib, re, sys, urllib.request
 
 AQUI = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(AQUI), str(AQUI.parent / "nasini-auto"), str(AQUI.parent)]
@@ -22,6 +22,11 @@ MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 ORD = {1: "1er", 2: "2º", 3: "3er", 4: "4º"}
 AZUL, VERDE, ORO, GRIS, ROJO = "#13283f", "#2a9d8f", "#d4a03a", "#9aa8b5", "#b8312f"
 e = lambda t: html.escape(str(t))
+# En el robot de GitHub el registro es visible para quien vea el repositorio: no se escriben nombres ni rentabilidades.
+RESERVADO = bool(os.environ.get("GITHUB_ACTIONS"))
+def log(*a):
+    if not RESERVADO:
+        print(*a)
 
 
 # ---------------------------------------------------------------- formato
@@ -535,7 +540,7 @@ def main():
             continue
         cta = cuenta(c, d, ini, fin)
         if not cta:
-            print(c, "sin rentabilidad: se omite")
+            log(c, "sin rentabilidad: se omite")
             continue
         txt = dict(TX.get(c, {}))
         cliente = txt.get("cliente") or nombre_lindo(cta["nombre"])
@@ -544,7 +549,7 @@ def main():
         p = S_dir / (txt["_titulo"] + ".html")
         p.write_text(h, encoding="utf-8")
         htmls.append((p, txt["_titulo"]))
-        print(c, f"{cta['total']['pct']:+.2f}%", "USD" if cta["usd"] else "(USD estimado)", "->", p.name)
+        log(c, f"{cta['total']['pct']:+.2f}%", "USD" if cta["usd"] else "(USD estimado)", "->", p.name)
     if a.solo_html or not htmls:
         return
     from playwright.sync_api import sync_playwright
@@ -567,8 +572,9 @@ def main():
             except Exception:
                 pass
             p.unlink()
-            print("PDF:", pdf.name)
+            log("PDF:", pdf.name)
         b.close()
+    print(f"Informes armados: {len(htmls)}")
 
 
 if __name__ == "__main__":

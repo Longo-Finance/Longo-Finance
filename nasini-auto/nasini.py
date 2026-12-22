@@ -865,8 +865,9 @@ def periodo(page, nombre):
     guardar_estado(estado)
     if fallas:
         (carpeta / "fallas.txt").write_text("\n".join(fallas), encoding="utf-8")
-    generador = BASE / "informes" / "periodo.py"
-    if not criticas and generador.exists():
+    # En la Mac, el generador que copió instalar.sh; en el robot de GitHub, el del repositorio.
+    generador = next((g for g in (BASE / "informes" / "periodo.py", Path(__file__).resolve().parent.parent / "informes" / "periodo.py") if g.exists()), None)
+    if not criticas and generador:
         try:
             subprocess.run([sys.executable, str(generador), "--datos", str(carpeta), "--salida", str(carpeta)], check=True, timeout=900)
         except Exception as e:

@@ -16,6 +16,9 @@ implementación, así que el link no cambia.
   inflación (INDEC), plazo fijo (BCRA), dólar oficial y MEP, Merval, S&P 500 y riesgo país, con gráficos; el anual suma
   las perspectivas del año siguiente (`informes/perspectivas_AAAA.json`, para revisar y editar cada diciembre). La Mac lo
   corre sola desde el 15 de enero, abril, julio y octubre (`nasini.py periodo --periodo 2026-T4` o `2026` para hacerlo a mano).
+  Sin la Mac lo hace el robot de GitHub: la planilla se lo pide sola en esas mismas fechas, y para períodos anteriores está el
+  menú Carteras → "Informes trimestrales o anuales (GitHub)" (o en GitHub, Actions → Robot de Nasini → Run workflow, campo
+  *periodo*). Los PDF quedan en *Nasini automático/periodos* y aparecen en el portal.
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
 
