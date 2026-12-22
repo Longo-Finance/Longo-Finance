@@ -37,6 +37,17 @@
   .sube { color: var(--sube); } .baja { color: var(--baja); }
   .kpi.prin .sube { color: #7fe0ad; } .kpi.prin .baja { color: #ff9b91; }
   .alerta { color: #a15c00; }
+  .cab-pleg { cursor: pointer; user-select: none; }
+  .plegar { border: 0; background: none; color: var(--suave); width: 22px; height: 22px; margin: -3px 4px -3px -4px; padding: 0; border-radius: 6px;
+    display: inline-grid; place-items: center; vertical-align: middle; cursor: pointer; }
+  .plegar:hover { background: #eef2f6; color: var(--azul); }
+  .plegar svg { transition: transform .15s; }
+  .card.plegada .plegar svg { transform: rotate(-90deg); }
+  .card.plegada > :not(.cab-pleg) { display: none; }
+  .card.plegada > .cab-pleg { margin-bottom: 0; }
+  .card.plegada .evo-cab .selector { display: none; }
+  .grupo.cab-pleg { flex-wrap: wrap; column-gap: 12px; }
+  .grupo.cab-pleg h3 { white-space: nowrap; }
   .evo-cab { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
   .evo-cab h2 { margin: 0; }
   .selector.chico button { font-size: 12px; padding: 5px 9px; }
@@ -346,7 +357,31 @@
     const salir = () => { cruz.style.display = 'none'; sel.style.display = 'none'; tip.hidden = true; };
     hit.addEventListener('pointermove', mover); hit.addEventListener('pointerdown', mover); hit.addEventListener('pointerleave', salir);
   }
+  // ---------- secciones plegables: cada tarjeta con título se contrae con la flecha (o tocando el título) y se recuerda.
+  let plegadas = (function () { try { return JSON.parse(localStorage.getItem('lf_plegadas') || '[]'); } catch (e) { return []; } })();
+  function plegables() {
+    app.querySelectorAll('.card').forEach(card => {
+      const cab = card.firstElementChild;
+      if (!cab || !cab.matches('h2, .grupo, .evo-cab') || !cab.nextElementSibling || cab.querySelector('.plegar')) return;
+      const tit = cab.matches('h2') ? cab : cab.querySelector('h2, h3'), clave = tit ? String(tit.firstChild.textContent).trim() : '';
+      if (!clave) return;
+      const btn = document.createElement('button');
+      btn.className = 'plegar'; btn.type = 'button'; btn.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      cab.classList.add('cab-pleg'); (tit || cab).insertBefore(btn, (tit || cab).firstChild);
+      const poner = cerrada => { card.classList.toggle('plegada', cerrada); btn.setAttribute('aria-expanded', String(!cerrada)); btn.setAttribute('aria-label', (cerrada ? 'Mostrar ' : 'Ocultar ') + clave); };
+      poner(plegadas.indexOf(clave) >= 0);
+      cab.addEventListener('click', ev => {
+        if (ev.target.closest('button') && ev.target.closest('button') !== btn) return;   // los botones de períodos no pliegan
+        const cerrar = !card.classList.contains('plegada');
+        plegadas = plegadas.filter(k => k !== clave); if (cerrar) plegadas.push(clave);
+        try { localStorage.setItem('lf_plegadas', JSON.stringify(plegadas)); } catch (e) {}
+        poner(cerrar);
+        if (!cerrar && card.querySelector('#graf')) pintarGrafico();
+      });
+    });
+  }
   function enlazarGrafico() {
+    plegables();
     app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { periodo = b.dataset.p; dibujar(); });
     if (!document.getElementById('graf')) serieActual = null;
     pintarGrafico();
