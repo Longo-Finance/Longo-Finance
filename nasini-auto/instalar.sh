@@ -12,6 +12,10 @@ python3 -m venv "$BASE/venv"
 cp "$AQUI/nasini.py" "$BASE/nasini.py"
 cp "$AQUI/posiciones.py" "$BASE/posiciones.py"
 cp "$AQUI/carga.py" "$BASE/carga.py"
+# Informe trimestral y anual: lo arma la misma corrida, después de bajar los datos de Nasini.
+mkdir -p "$BASE/informes"
+for f in periodo.py generar.py conciliar.py estilo.css; do cp "$AQUI/../informes/$f" "$BASE/informes/$f"; done
+cp "$AQUI"/../informes/perspectivas_*.json "$BASE/informes/" 2>/dev/null || true
 echo "Para que la Mac se despierte sola de lunes a viernes 18:35 (te va a pedir la clave de la Mac):"
 sudo pmset repeat wakeorpoweron MTWRF 18:35:00 || echo "  (no se pudo programar el encendido; el resto funciona igual)"
 

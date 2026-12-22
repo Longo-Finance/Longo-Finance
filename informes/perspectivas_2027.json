@@ -1,0 +1,31 @@
+{
+ "anio": "2027",
+ "sintesis": "Llegamos a 2027 con la inflación de nuevo en baja (1,5% en noviembre), superávit fiscal y comercial y un BCRA que compró cerca de USD 17.000 millones en el año. Del otro lado, la actividad no tiene impulso (el PIB cayó 1,6% en el tercer trimestre), el tipo de cambio real está en su nivel más bajo desde 2003 y el riesgo país, en torno a 800 puntos, duplica el mínimo de julio. Con la elección presidencial de octubre en el horizonte, esperamos un año de volatilidad creciente en los activos locales, donde la política pesará más que el contexto global.",
+ "ejes": [
+  ["Inflación y tasas en pesos", "El consenso (REM del BCRA) espera una inflación de 1,6% a 1,8% mensual, alrededor de 23% en el año. Con tasas fijas que hoy rinden por encima de ese ritmo, la tasa fija del tramo medio ofrece rendimiento real positivo; el CER y la TAMAR sirven como cobertura parcial si la inflación o las tasas suben antes de la elección."],
+  ["Dólar y carry", "El carry en pesos compensa una suba gradual del dólar, pero no un salto como los de 2018, 2019, 2023 o 2025, que se dieron en la previa electoral. Por eso conviene dimensionar la posición en pesos según el plazo de cada necesidad y mantener una base dolarizada."],
+  ["Bonos en dólares", "El riesgo país incorpora buena parte del riesgo electoral. El tramo largo tiene más potencial si el mercado se normaliza, pero también más volatilidad; para perfiles conservadores preferimos obligaciones negociables de empresas de primera línea."],
+  ["Acciones argentinas", "Las valuaciones quedaron atrasadas frente al riesgo país, pero falta mucho para octubre. Preferimos compañías con ingresos en dólares, como energía (Vaca Muerta), y ser selectivos en bancos y servicios públicos."],
+  ["Estados Unidos y el mundo", "La Reserva Federal volvió a subir la tasa (4,00%–4,25%) y la tasa a 10 años ronda 5%. El S&P 500 cotiza cerca de 17 veces las ganancias esperadas, un punto de partida más razonable que a mitad de año. La inversión en inteligencia artificial sigue siendo el motor y el principal riesgo a monitorear."],
+  ["Qué puede cambiar el escenario", "A favor: una inflación más cerca de 1,5% mensual, recuperación del salario real y menor incertidumbre política. En contra: una suba de la tasa en EE.UU. por encima de 5%, una corrección de las tecnológicas o una demanda de cobertura en dólares más fuerte antes de la elección."]
+ ],
+ "calendario": [
+  ["Mediados de cada mes", "Dato de inflación del INDEC"],
+  ["Enero–febrero", "Balances de las tecnológicas y guía de inversión"],
+  ["Marzo–junio", "Reuniones de la Fed y elecciones provinciales"],
+  ["Agosto", "Cierre de alianzas y candidaturas"],
+  ["Octubre", "Elección presidencial"],
+  ["10 de diciembre", "Cambio de mandato"]
+ ],
+ "aplicado": {
+  "Bonos": "Su posición en bonos y letras es la más sensible a la tasa en pesos y al riesgo país. Revisaremos plazos para que los vencimientos acompañen sus necesidades y para no quedar expuestos a un salto del dólar en la previa electoral.",
+  "Acciones": "Mantenemos la exposición con preferencia por empresas con ingresos en dólares. Es la parte de la cartera más volátil en un año electoral.",
+  "CEDEAR": "Los CEDEARs le dan exposición al dólar y a la economía global. Seguiremos de cerca la tasa de EE.UU. y los resultados de las tecnológicas.",
+  "Dólares": "La base en dólares funciona como cobertura frente a la volatilidad cambiaria esperada para 2027.",
+  "Fondos": "Los fondos le dan liquidez inmediata para aprovechar oportunidades durante el año.",
+  "Pesos": "Los pesos líquidos conviene colocarlos a tasa para no perder contra la inflación."
+ },
+ "reco_general": "Para 2027 proponemos una cartera con base en dólares, una porción en pesos a tasa fija acotada a los plazos que usted necesite, y una exposición selectiva a acciones. Vamos a revisar la composición con usted antes del inicio del calendario electoral.",
+ "nota": "Escenario elaborado con datos del INDEC, el BCRA (REM), la Reserva Federal y el consenso de mercado a diciembre de 2026. Las perspectivas pueden cambiar con la información nueva.",
+ "fuentes": "INDEC, BCRA (REM), Reserva Federal, FactSet y prensa financiera."
+}

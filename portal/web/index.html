@@ -122,6 +122,25 @@
   .esq { background: linear-gradient(90deg, #e9edf2, #f5f7fa, #e9edf2); background-size: 200% 100%; animation: brillo 1.4s infinite; border-radius: 8px; }
   @keyframes brillo { to { background-position: -200% 0; } }
   [hidden] { display: none !important; }
+  .btn-pdf { border: 1px solid var(--azul); background: #fff; color: var(--azul); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .btn-pdf:hover { background: var(--azul); color: #fff; } .btn-pdf:disabled { opacity: .6; cursor: wait; }
+  .lista li { align-items: center; }
+  tr.fi { cursor: pointer; } tr.fi:hover td { background: #f7f9fb; }
+  .ficha-fondo { position: fixed; inset: 0; background: rgba(10, 25, 41, .45); z-index: 50; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding: 30px 14px; }
+  .ficha { background: var(--fondo, #f4f6f9); border-radius: 14px; width: 100%; max-width: 720px; padding: 20px 20px 8px; box-shadow: 0 10px 40px rgba(10,25,41,.3); }
+  .ficha-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .ficha-cab h2 { margin: 0; font-size: 22px; color: var(--azul); }
+  .ficha-cab .sub { margin: 2px 0 0; }
+  .ficha-cerrar { border: 0; background: #e6ebf1; border-radius: 50%; width: 34px; height: 34px; font-size: 20px; line-height: 1; cursor: pointer; color: var(--azul); flex: none; }
+  .ficha-precio { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .ficha-precio .destacado { font-size: 28px; }
+  .rend { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+  .rend div { background: #f4f6f9; border-radius: 8px; padding: 8px; text-align: center; font-size: 12px; color: var(--suave); }
+  .rend b { display: block; font-size: 15px; margin-top: 2px; }
+  .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+  .datos div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0f3f6; font-size: 14px; }
+  .datos span { color: var(--suave); }
+  body.con-ficha { overflow: hidden; }
   @media (max-width: 760px) {
     .kpis { grid-template-columns: 1fr 1fr; }
     .kpi .v { font-size: 18px; }
@@ -131,6 +150,10 @@
     nav.tabs small { display: none; }
     .selector button { font-size: 13px; padding: 6px 10px; }
     .nm { max-width: 150px; }
+    .ficha-fondo { padding: 0; }
+    .ficha { border-radius: 0; min-height: 100%; padding: 16px 14px 8px; }
+    .rend { grid-template-columns: repeat(3, 1fr); }
+    .datos { grid-template-columns: 1fr; }
     main { padding: 16px 14px 30px; }
   }
 </style>
@@ -269,6 +292,9 @@
     h += tarjetaCobros([].concat.apply([], cs.map(c => (c.cobros || []).map(x => Object.assign({ cta: c.cuenta }, x)))), true);
     const ten = [].concat.apply([], cs.map(c => c.tenencias || []));
     if (ten.length) h += composicion(ten, 'Composición de todas las cuentas');
+    const infs = [], vistos = {};
+    cs.forEach(c => (c.informes || []).forEach(x => { if (!vistos[x.id]) { vistos[x.id] = 1; infs.push(Object.assign({ cta: c.cuenta }, x)); } }));
+    if (infs.length) h += vistaInformes(infs, true);
     app.innerHTML = h;
     enlazarSelector();
     enlazarGrafico();
@@ -283,10 +309,14 @@
       '<div class="sub">Precios al ' + fechaMs(d.actualizado) + ' a las ' + hora(d.actualizado) + ' · se actualizan cada 15 minutos durante la rueda · dólar MEP ' + nf(mep, 2) + '</div>';
     h += selector() + filaKpis(k, cau && cau.tna);
     h += '<nav class="tabs" role="tablist">' + tab('cartera', 'Cartera', '') + (cau ? tab('caucion', 'Caución', '') : '') +
-      tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') + '</nav>';
-    h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : pestana === 'caucion' ? vistaCaucion(cau) : vistaCartera(d)) + '</section>';
+      tab('pre', 'Pre market', pre ? fechaK(pre.fecha) : '') + tab('post', 'Post market', post ? fechaK(post.fecha) : '') +
+      tab('informes', 'Informes', (d.informes || []).length ? String(d.informes.length) : '') + '</nav>';
+    h += '<section id="sec">' + (pestana === 'pre' ? vistaPre(pre) : pestana === 'post' ? vistaPost(post) : pestana === 'caucion' ? vistaCaucion(cau) :
+      pestana === 'informes' ? vistaInformes(d.informes || [], false) : vistaCartera(d)) + '</section>';
     app.innerHTML = h;
     app.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { pestana = b.dataset.t; dibujar(); });
+    const nav = app.querySelector('nav.tabs'), selT = nav && nav.querySelector('[aria-selected="true"]');
+    if (selT && selT.offsetLeft + selT.offsetWidth > nav.clientWidth) nav.scrollLeft = selT.offsetLeft - 16;
     enlazarSelector();
     enlazarGrafico();
   }
@@ -330,28 +360,31 @@
   function pintarGrafico() {
     const el = document.getElementById('graf');
     if (!el || !serieActual) return;
-    const l = serieActual, W = el.clientWidth || 600, H = 200, iz = 8, ar = 10, ab = 26;
-    const vs = l.map(valorEn), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), pad = (mx - mn) * 0.12 || Math.abs(mx) * 0.02 || 1;
-    const lo = mn - pad, hi = mx + pad, de = 14 + 6.6 * Math.max(corto(lo).length, corto(hi).length), X = i => iz + (W - iz - de) * (l.length === 1 ? 0.5 : i / (l.length - 1)), Y = v => ar + (H - ar - ab) * (1 - (v - lo) / (hi - lo));
+    linea(el, serieActual.map(x => ({ f: x.f, v: valorEn(x) })), { corto, largo: v => enUSD() ? usd(v) : pesos(v), dif: v => (enUSD() ? sigU(v) : sigP(v)) + ' contra el día anterior' });
+  }
+  // Gráfico de línea genérico: l = [{ f: 'AAAA-MM-DD', v }]. o.corto (eje), o.largo (detalle) y o.dif (cambio contra el punto anterior).
+  function linea(el, l, o) {
+    const W = el.clientWidth || 600, H = o.alto || 200, iz = 8, ar = 10, ab = 26;
+    const vs = l.map(x => x.v), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), pad = (mx - mn) * 0.12 || Math.abs(mx) * 0.02 || 1;
+    const lo = mn - pad, hi = mx + pad, de = 14 + 6.6 * Math.max(o.corto(lo).length, o.corto(hi).length), X = i => iz + (W - iz - de) * (l.length === 1 ? 0.5 : i / (l.length - 1)), Y = v => ar + (H - ar - ab) * (1 - (v - lo) / (hi - lo));
     let g = '';
     for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v);
-      g += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" class="g-grid"/><text x="' + (W - de + 8) + '" y="' + (y + 4) + '" class="g-txt">' + corto(v) + '</text>'; }
+      g += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" class="g-grid"/><text x="' + (W - de + 8) + '" y="' + (y + 4) + '" class="g-txt">' + o.corto(v) + '</text>'; }
     const idx = l.length > 2 ? [0, Math.floor((l.length - 1) / 2), l.length - 1] : [0, l.length - 1];
     idx.forEach((i, j) => { g += '<text x="' + X(i) + '" y="' + (H - 6) + '" class="g-txt" text-anchor="' + (j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle') + '">' + fechaK(l[i].f) + '</text>'; });
-    const pts = l.map((x, i) => X(i).toFixed(1) + ',' + Y(valorEn(x)).toFixed(1));
+    const pts = l.map((x, i) => X(i).toFixed(1) + ',' + Y(x.v).toFixed(1));
     g += '<polygon points="' + X(0) + ',' + (H - ab) + ' ' + pts.join(' ') + ' ' + X(l.length - 1) + ',' + (H - ab) + '" class="g-area"/>';
     g += '<polyline points="' + pts.join(' ') + '" class="g-linea"/>';
     g += '<circle cx="' + X(l.length - 1) + '" cy="' + Y(vs[vs.length - 1]) + '" r="4" class="g-punto"/>';
-    g += '<line id="g-cruz" class="g-cruz" y1="' + ar + '" y2="' + (H - ab) + '" style="display:none"/><circle id="g-sel" r="5" class="g-punto" style="display:none"/>';
-    el.innerHTML = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + g + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent" id="g-hit"/></svg><div class="g-tip" id="g-tip" hidden></div>';
-    const hit = el.querySelector('#g-hit'), cruz = el.querySelector('#g-cruz'), sel = el.querySelector('#g-sel'), tip = el.querySelector('#g-tip');
+    g += '<line class="g-cruz" y1="' + ar + '" y2="' + (H - ab) + '" style="display:none"/><circle r="5" class="g-punto g-sel" style="display:none"/>';
+    el.innerHTML = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + g + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent" class="g-hit"/></svg><div class="g-tip" hidden></div>';
+    const hit = el.querySelector('.g-hit'), cruz = el.querySelector('.g-cruz'), sel = el.querySelector('.g-sel'), tip = el.querySelector('.g-tip');
     const mover = ev => {
       const r = el.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
       const i = Math.max(0, Math.min(l.length - 1, Math.round((px - iz) / ((W - iz - de) || 1) * (l.length - 1))));
-      const x = X(i), y = Y(valorEn(l[i])), pv = i ? valorEn(l[i]) - valorEn(l[i - 1]) : null;
+      const x = X(i), y = Y(l[i].v), pv = i ? l[i].v - l[i - 1].v : null;
       cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.style.display = ''; sel.setAttribute('cx', x); sel.setAttribute('cy', y); sel.style.display = '';
-      tip.innerHTML = '<span class="sub">' + diaK(l[i].f) + '</span><b>' + (enUSD() ? usd(l[i].usd) : pesos(l[i].ars)) + '</b>' +
-        (pv != null ? '<span class="' + cls(pv) + '">' + (enUSD() ? sigU(pv) : sigP(pv)) + ' contra el día anterior</span>' : '');
+      tip.innerHTML = '<span class="sub">' + diaK(l[i].f) + '</span><b>' + o.largo(l[i].v) + '</b>' + (pv != null && o.dif ? '<span class="' + cls(pv) + '">' + o.dif(pv) + '</span>' : '');
       tip.hidden = false; const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - tw, x - tw / 2)) + 'px';
     };
     const salir = () => { cruz.style.display = 'none'; sel.style.display = 'none'; tip.hidden = true; };
@@ -382,11 +415,138 @@
   }
   function enlazarGrafico() {
     plegables();
+    app.querySelectorAll('[data-inf]').forEach(b => b.onclick = () => abrirInforme(b.dataset.inf, b));
+    app.querySelectorAll('tr.fi').forEach(tr => tr.onclick = () => abrirFicha(tr.dataset.f));
     app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { periodo = b.dataset.p; dibujar(); });
     if (!document.getElementById('graf')) serieActual = null;
     pintarGrafico();
   }
-  window.addEventListener('resize', () => pintarGrafico());
+  window.addEventListener('resize', () => { pintarGrafico(); pintarFicha(); });
+
+  // ---------- informes mensuales, trimestrales y anuales (PDF)
+  const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function nombrePer(x) {
+    if (x.tipo === 'Anual') return 'Año ' + x.per;
+    const t = x.per.match(/^(\d{4})-T(\d)$/);
+    if (t) return ({ 1: '1er', 2: '2º', 3: '3er', 4: '4º' })[t[2]] + ' trimestre ' + t[1];
+    const m = x.per.match(/^(\d{4})-(\d\d)$/);
+    return m ? MESES_L[+m[2] - 1].replace(/^./, c => c.toUpperCase()) + ' ' + m[1] : x.per;
+  }
+  function vistaInformes(l, conCuenta) {
+    const G = [['Anual', 'Informes anuales', 'Benchmark de la cartera contra inflación, tasas, dólar y mercados, y perspectivas del año.'],
+      ['Trimestral', 'Informes trimestrales', 'Rentabilidad del trimestre mes a mes, comparada con los principales indicadores.'],
+      ['Mensual', 'Informes mensuales', 'Resultado del mes, composición y de dónde salió la rentabilidad.']];
+    if (!l.length) return '<div class="card"><h2>Informes</h2><p class="vacio">Todavía no hay informes disponibles. Los informes mensuales se publican en los primeros días de cada mes; ' +
+      'los trimestrales y el anual, a mediados del mes siguiente al cierre.</p></div>';
+    return G.map(g => { const x = l.filter(i => i.tipo === g[0]); if (!x.length) return '';
+      return '<div class="card"><h2>' + g[1] + ' <small>' + g[2] + '</small></h2><ul class="lista">' + x.map(i => '<li><span><b>' + esc(nombrePer(i)) + '</b>' +
+        (conCuenta && i.cta ? ' <span class="sub">' + (/\(cta \d+\)/.test(i.tit) ? 'cuenta ' + esc(i.cta) : '') + '</span>' : '') + '</span>' +
+        '<button class="btn-pdf" type="button" data-inf="' + esc(i.id) + '">Ver PDF</button></li>').join('') + '</ul></div>'; }).join('');
+  }
+  async function abrirInforme(id, btn) {
+    const txt = btn.textContent, w = window.open('', '_blank');
+    if (w) w.document.write('<p style="font-family:sans-serif;color:#5f6c7b;padding:20px">Preparando el informe…</p>');
+    btn.disabled = true; btn.textContent = 'Abriendo…';
+    try {
+      const r = await fetch(API + '?codigo=' + encodeURIComponent(CODIGO) + '&informe=' + encodeURIComponent(id), { cache: 'no-store' }), j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'No se pudo abrir el informe.');
+      const bin = atob(j.b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' }));
+      if (w) w.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = j.nombre || 'informe.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) {
+      if (w) w.close();
+      alert(e.message || 'No se pudo abrir el informe. Vuelva a intentar en unos minutos.');
+    } finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
+  // ---------- ficha de cada activo: precio, rendimientos, gráfico del último año, su posición y, en bonos, TIR y pagos.
+  const historias = {};
+  let ficha = null, fPeriodo = '6m';
+  const F_PER = [['1m', '1 mes', 30], ['3m', '3 meses', 91], ['6m', '6 meses', 182], ['1a', '1 año', 365]];
+  function abrirFicha(t) {
+    const d = datos, x = (d.tenencias || []).find(y => y.t === t);
+    if (!x) return;
+    ficha = { t, x, d };
+    let fondo = document.getElementById('ficha');
+    if (!fondo) {
+      fondo = document.createElement('div'); fondo.id = 'ficha'; fondo.className = 'ficha-fondo'; document.body.appendChild(fondo);
+      fondo.addEventListener('click', ev => { if (ev.target === fondo || ev.target.closest('.ficha-cerrar')) cerrarFicha(); });
+      document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && ficha) cerrarFicha(); });
+    }
+    fondo.hidden = false; document.body.classList.add('con-ficha');
+    dibujarFicha();
+    if (!historias[t]) {
+      fetch(API + '?codigo=' + encodeURIComponent(CODIGO) + '&ficha=' + encodeURIComponent(t), { cache: 'no-store' }).then(r => r.json())
+        .then(j => { historias[t] = j.ok ? j : { error: j.error || 'Sin datos' }; if (ficha && ficha.t === t) dibujarFicha(); })
+        .catch(() => { historias[t] = { error: 'No pudimos obtener la historia de precios.' }; if (ficha && ficha.t === t) dibujarFicha(); });
+    }
+  }
+  function cerrarFicha() { ficha = null; const f = document.getElementById('ficha'); if (f) { f.hidden = true; f.innerHTML = ''; } document.body.classList.remove('con-ficha'); }
+  // Serie de la ficha en la moneda de la vista: en dólares (vista en USD o especie que cotiza en dólares) divide por el MEP de cada día.
+  function serieFicha(h, x) {
+    const s = (h && h.serie) || [], dol = enUSD() || x.mon === 'USD';
+    if (!dol) return { l: s.map(p => ({ f: p[0], v: p[1] })), dol };
+    const m = {}; ((h && h.mep) || []).forEach(p => m[p[0]] = p[1]);
+    let ult = null; const l = [];
+    s.forEach(p => { if (m[p[0]]) ult = m[p[0]]; if (ult) l.push({ f: p[0], v: p[1] / ult }); });
+    return { l, dol };
+  }
+  function rendDesde(l, dias) {
+    if (l.length < 2) return null;
+    const lim = new Date(Date.parse(l[l.length - 1].f + 'T12:00:00Z') - dias * 86400000).toISOString().slice(0, 10);
+    const base = l.filter(p => p.f <= lim).pop();
+    return base ? (l[l.length - 1].v / base.v - 1) * 100 : null;
+  }
+  function dibujarFicha() {
+    const fondo = document.getElementById('ficha');
+    if (!fondo || !ficha) return;
+    const { t, x, d } = ficha, h = historias[t], total = (d.tenencias || []).reduce((s, y) => s + (y.valor || 0), 0);
+    const bono = ['Bonos', 'ONs', 'Letras'].indexOf(x.clase) >= 0, cob = (d.cobros || []).filter(c => c.t === t).slice(0, 6);
+    const S = serieFicha(h, x), l = S.l, ytd = l.length ? l.filter(p => p.f < l[l.length - 1].f.slice(0, 4) + '-01-01').pop() : null;
+    const rends = F_PER.map(p => [p[1], rendDesde(l, p[2])]).concat([['En el año', ytd && l.length ? (l[l.length - 1].v / ytd.v - 1) * 100 : null]]);
+    const dato = (et, v) => '<div><span>' + et + '</span><b>' + v + '</b></div>';
+    const vtoDias = x.vto ? Math.round((Date.parse(x.vto + 'T12:00:00Z') - Date.parse(hoyK() + 'T12:00:00Z')) / 86400000) : null;
+    let g = '<div class="ficha"><div class="ficha-cab"><div><h2>' + esc(x.t) + '</h2><p class="sub">' + esc(x.n || '') + ' · ' + esc(x.clase || '') + (x.mon === 'USD' ? ' · en dólares' : '') + '</p></div>' +
+      '<button class="ficha-cerrar" type="button" aria-label="Cerrar">×</button></div>' +
+      '<div class="ficha-precio"><span class="destacado">' + precio(x.precio, x.mon) + '</span><span class="pill ' + cls(x.var) + '">' + pct(x.var) + ' hoy</span></div>';
+    g += '<div class="card"><div class="evo-cab"><h2>Precio' + (l.length ? ' <small>' + (S.dol ? 'en dólares al MEP de cada día' : 'en pesos') + ' · cierre diario BYMA</small>' : '') + '</h2>' +
+      '<div class="selector">' + F_PER.map(p => '<button data-fp="' + p[0] + '" aria-selected="' + (fPeriodo === p[0]) + '">' + p[0].toUpperCase() + '</button>').join('') + '</div></div>' +
+      (!h ? '<div class="esq" style="height:200px"></div>' : h.error ? '<p class="vacio">' + esc(h.error) + '</p>' : l.length < 2 ? '<p class="vacio">Todavía no hay historia de precios para esta especie. Se completa al cierre de cada día.</p>'
+        : '<div class="graf" id="graf-ficha" style="position:relative"></div><div class="rend">' + rends.map(r => '<div>' + r[0] + '<b class="' + cls(r[1]) + '">' + pct(r[1]) + '</b></div>').join('') + '</div>') + '</div>';
+    g += '<div class="card"><h2>Su posición</h2><div class="datos">' +
+      dato('Cantidad', nf(x.cant)) + dato('Valor', ars(x.valor)) + dato('Peso en la cartera', nf(total ? x.valor / total * 100 : 0, 1) + '%') +
+      dato('Variación de hoy', '<span class="' + cls(x.hoy) + '">' + sig(x.hoy) + '</span>') +
+      (x.ppc != null ? dato('Precio promedio de compra', precio(x.ppc, x.mon)) : '') +
+      (x.res != null ? dato('Resultado', '<span class="' + cls(x.res) + '">' + sig(x.res) + ' (' + pct(x.resPct) + ')</span>') : '') +
+      (x.cobrado ? dato('Renta y amortización cobradas', ars(x.cobrado)) : '') +
+      (x.compra ? dato('En cartera desde', fechaK(x.compra) + '/' + x.compra.slice(0, 4)) : '') +
+      dato('Aforo como garantía de caución', x.aforo ? nf(x.aforo) + '%' : 'no computa') + '</div></div>';
+    if (bono && (x.tir != null || x.vto || cob.length)) {
+      g += '<div class="card"><h2>Datos del bono</h2><div class="datos">' +
+        (x.tir != null ? dato('TIR', nf(x.tir, 2) + '%') : '') + (x.dm ? dato('Duration modificada', nf(x.dm, 2) + ' años') : '') +
+        (x.vto ? dato('Vencimiento', fechaK(x.vto) + '/' + x.vto.slice(0, 4) + (vtoDias > 0 ? ' · ' + (vtoDias > 400 ? nf(vtoDias / 365, 1) + ' años' : vtoDias + ' días') : '')) : '') + '</div>' +
+        (cob.length ? '<h2 style="margin-top:14px">Próximos pagos de su tenencia</h2><ul class="lista">' + cob.map(c => '<li><span>' + diaK(c.fecha) + '/' + c.fecha.slice(2, 4) +
+          '<span class="nm">' + (c.renta && c.amort ? 'renta y amortización' : c.amort ? 'amortización' : 'renta') + '</span></span><b>' + (c.mon === 'USD' ? usd : pesos)(c.renta + c.amort) + '</b></li>').join('') + '</ul>' : '') +
+        '<p class="nota">TIR y duration de mercado (Rava Bursátil). Los pagos se estiman con el cronograma del bono y su tenencia actual.</p></div>';
+    }
+    g += '<p class="nota" style="margin:0 0 12px">Precios de BYMA a título informativo. Rendimientos de precio, sin incluir cobros de renta ni dividendos.</p></div>';
+    fondo.innerHTML = g;
+    fondo.querySelectorAll('[data-fp]').forEach(b => b.onclick = () => { fPeriodo = b.dataset.fp; dibujarFicha(); });
+    pintarFicha();
+  }
+  function pintarFicha() {
+    const el = document.getElementById('graf-ficha');
+    if (!el || !ficha) return;
+    const S = serieFicha(historias[ficha.t], ficha.x), dias = (F_PER.find(p => p[0] === fPeriodo) || F_PER[2])[2];
+    const lim = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10), l = S.l.filter(p => p.f >= lim);
+    if (l.length < 2) { el.innerHTML = '<p class="vacio">Sin datos para el período.</p>'; return; }
+    const fmt = v => S.dol ? 'US$ ' + nf(v, v < 100 ? 2 : 0) : '$ ' + nf(v, v < 100 ? 2 : 0);
+    linea(el, l, { corto: v => (S.dol ? 'US$ ' : '$ ') + (Math.abs(v) >= 1e4 ? nf(v / 1000, Math.abs(v) < 1e5 ? 1 : 0) + ' mil' : nf(v, Math.abs(v) < 100 ? 2 : 0)), largo: fmt,
+      dif: v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v)) + ' contra el día anterior' });
+  }
 
   // ---------- próximos cobros de renta y amortización
   function tarjetaCobros(l, conCuenta) {
@@ -426,7 +586,7 @@
       const l = grupos[k], sub = l.reduce((s, x) => s + (x.valor || 0), 0), hoy = l.reduce((s, x) => s + (x.hoy || 0), 0);
       return '<div class="card"><div class="grupo"><h3>' + esc(k) + '</h3><span>' + ars(sub) + ' · ' + nf(total ? sub / total * 100 : 0, 1) + '% · hoy <b class="' + cls(hoy) + '">' + sig(hoy) + '</b></span></div>' +
         '<table><thead><tr><th>Especie</th><th class="oc">Cantidad</th><th class="oc">Precio</th><th>Hoy</th><th>Valor</th><th class="oc">Resultado</th></tr></thead><tbody>' +
-        l.map(x => '<tr><td><span class="tk">' + esc(x.t) + '</span><span class="nm">' + esc(x.n) + '</span></td>' +
+        l.map(x => '<tr class="fi" data-f="' + esc(x.t) + '" title="Ver ficha"><td><span class="tk">' + esc(x.t) + '</span><span class="nm">' + esc(x.n) + '</span></td>' +
           '<td class="oc">' + nf(x.cant) + '</td><td class="oc">' + precio(x.precio, x.mon) + '</td>' +
           '<td class="' + cls(x.var) + '">' + pct(x.var) + '</td><td>' + ars(x.valor) + '</td>' +
           '<td class="oc ' + cls(x.res) + '">' + (x.res == null ? '—' : sig(x.res) + '<span class="nm" style="text-align:right;max-width:none">' + pct(x.resPct) +

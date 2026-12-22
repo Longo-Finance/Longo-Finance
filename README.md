@@ -12,6 +12,10 @@ implementación, así que el link no cambia.
 - `apps-script/Index.html` — la página.
 - `nasini-auto/` — robot que entra a Nasini (solo lectura): corre en GitHub y, de respaldo, en la Mac a las 18:45 (ver `nasini-auto/LEEME.md`).
 - `informes/` — informe mensual en PDF por cliente, a partir de los datos del mes que baja la Mac.
+  `informes/periodo.py` arma el trimestral y el anual: rentabilidad de Nasini (pesos y dólares, mes a mes) contra
+  inflación (INDEC), plazo fijo (BCRA), dólar oficial y MEP, Merval, S&P 500 y riesgo país, con gráficos; el anual suma
+  las perspectivas del año siguiente (`informes/perspectivas_AAAA.json`, para revisar y editar cada diciembre). La Mac lo
+  corre sola desde el 15 de enero, abril, julio y octubre (`nasini.py periodo --periodo 2026-T4` o `2026` para hacerlo a mano).
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
 
@@ -236,5 +240,15 @@ recortados a sus tenencias. No ve datos de otras cuentas ni la planilla.
   se activó.
 - Próximos cobros: salen del cronograma de Rava que la planilla guarda una vez por día para los bonos en cartera
   (los próximos tres pagos de cada uno), por la cantidad que tiene hoy cada cuenta.
+- Ficha de cada activo: tocando una especie se abre su ficha con el precio, el gráfico del último año (en pesos o en dólares
+  al MEP de cada día), los rendimientos a 1, 3, 6 y 12 meses, su posición (costo, resultado, aforo) y, en bonos, TIR, duration,
+  vencimiento y próximos pagos. La historia sale de la descarga de históricos de Rava, que la planilla guarda una vez por día
+  después del cierre en la hoja oculta *Precios portal*.
+- Informes: la pestaña *Informes* lista los PDF mensuales, trimestrales y anuales de cada cuenta. Una vez por hora la planilla
+  busca en Drive los PDF de la carpeta *Informes Mensuales Clientes* (y subcarpetas) y de *Nasini automático/periodos*, y los
+  copia a la hoja oculta *Informes portal* (el proyecto del portal no tiene permiso de Drive). El nombre tiene que ser como
+  los que arman los generadores: `Informe Noviembre 2026 - Cliente (cta 11054).pdf`, `Informe 4º trimestre 2026 - …`,
+  `Informe anual 2026 - …`. Sin `(cta N)`, se asigna por el nombre del cliente solo si todas sus cuentas comparten link.
+  Para no esperar la hora: correr `indexarInformesAhora` desde el editor de la planilla.
 - Cuando haya dominio propio: agregar el archivo `portal/web/CNAME` con el dominio, configurarlo en Settings → Pages y
   cargar la propiedad del script `PORTAL_URL` en la planilla con la dirección nueva; los links viejos siguen funcionando.

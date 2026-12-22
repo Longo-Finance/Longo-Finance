@@ -11,6 +11,9 @@ Comandos:
             cuenta y deja el archivo del día para la planilla en Drive ('Nasini automático/nasini_AAAAMMDD.json').
             Los primeros días del mes también corre 'mensual'. Al final borra lo que ya no hace falta.
   mensual   Datos del informe de un mes (--mes 2026-11): Dietz, movimientos y posiciones inicial y final.
+  periodo   Datos del informe trimestral o anual (--periodo 2026-T4 o 2026): Dietz en pesos y en dólares del período
+            (con el detalle mes a mes) y la posición final. Después arma los PDF con informes/periodo.py.
+            Desde el 15 de enero, abril, julio y octubre (ya publicada la inflación) 'diario' lo corre solo una vez.
 
 La contraseña nunca se escribe en un archivo: se lee del Llavero en cada corrida.
 Nunca usa "Cargar Órden", "Órd. y Op.", "Enviar" ni nada que opere: solo lee.
@@ -63,6 +66,38 @@ def carpeta_drive():
                     return candidata
             return (equipo if equipo.is_dir() else unidad) / CARPETA_DRIVE
     return None
+
+
+def carpeta_periodo(nombre):
+    """Datos y PDF del informe trimestral o anual: 'Nasini automático/periodos/<2026-T4 | 2026>'."""
+    drive = carpeta_drive()
+    return ((drive / "periodos") if drive else (SALIDA / "periodos")) / nombre
+
+
+def rango_periodo(nombre):
+    """'2026-T4' -> (1/10/2026, 1/1/2027); '2026' -> (1/1/2026, 1/1/2027). El fin es el día siguiente al cierre,
+    como en el mensual (Nasini toma la posición del inicio de ese día)."""
+    m = re.fullmatch(r"(\d{4})(?:-T([1-4]))?", nombre)
+    if not m:
+        raise ValueError("Período inválido: use AAAA-Tn (trimestre) o AAAA (año)")
+    a = int(m.group(1))
+    if not m.group(2):
+        return dt.date(a, 1, 1), dt.date(a + 1, 1, 1)
+    t = int(m.group(2))
+    ini = dt.date(a, 3 * t - 2, 1)
+    return ini, (dt.date(a + 1, 1, 1) if t == 4 else dt.date(a, 3 * t + 1, 1))
+
+
+def periodos_vencidos(hoy=None):
+    """Trimestre (y año, en enero) que terminaron el mes pasado, si hoy es uno de los primeros días del trimestre."""
+    hoy = hoy or dt.date.today()
+    if hoy.month not in (1, 4, 7, 10):
+        return []
+    previo = hoy.replace(day=1) - dt.timedelta(days=1)
+    out = [f"{previo.year}-T{(previo.month - 1) // 3 + 1}"]
+    if hoy.month == 1:
+        out.append(str(previo.year))
+    return out
 
 
 def carpeta_mensual(mes=None):
@@ -467,11 +502,11 @@ def resumen_posiciones(page, cuenta, al, carpeta):
                          f"posiciones_{cuenta}_{al:%Y%m%d}.pdf", cotiz=al)[0].name
 
 
-def dietz(page, cuenta, desde, hasta):
+def dietz(page, cuenta, desde, hasta, moneda="ARS"):
     elegir(page, "Cuenta", cuenta, f"[{cuenta}]")
     poner_fecha(page, "Fecha desde", desde)
     poner_fecha(page, "Hasta", hasta)
-    elegir(page, "Moneda de análisis", "ARS", "ARS")
+    elegir(page, "Moneda de análisis", moneda, moneda)
     tildar(page, "Actualizar cotizaciones", False)   # tildado dispara la 'regeneración de caché'
     for intento in range(4):
         boton(page, "Consultar")
@@ -799,9 +834,51 @@ def mensual(page, mes):
         (carpeta / "fallas.txt").write_text("\n".join(fallas), encoding="utf-8")
     return not fallas
 
+def periodo(page, nombre):
+    """Datos del informe trimestral o anual: Dietz en pesos y en dólares (Nasini lo abre mes a mes y da el total del
+    período) y la posición final valuada, por cuenta. Después arma los PDF (informes/periodo.py), si está instalado."""
+    ini, fin = rango_periodo(nombre)
+    carpeta = carpeta_periodo(nombre)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    datos, fallas = {"_periodo": {"nombre": nombre, "desde": ini.isoformat(), "hasta": fin.isoformat()}}, []
+    pasos = [("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz", lambda c: dietz(page, c, ini, fin)),
+             ("Rentabilidad de cartera (Dietz Modified) (AN/AP)", "dietz_usd", lambda c: dietz(page, c, ini, fin, "USD")),
+             ("Resumen de cuentas (AN/AP)", "posicion_final", lambda c: resumen_posiciones(page, c, fin, carpeta))]
+    for pantalla, clave, hacer in pasos:
+        try:
+            ir_a(page, pantalla)
+        except Exception as e:
+            guardar_diagnostico(page, f"menu-{clave}")
+            fallas.append(f"{clave}: {e}")
+            continue
+        for c in CUENTAS:
+            try:
+                datos.setdefault(c, {})[clave] = hacer(c)
+            except Exception as e:
+                guardar_diagnostico(page, f"{clave}-{c}")
+                fallas.append(f"{clave} {c}: {str(e)[:80]}")
+            (carpeta / "datos.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Sin la rentabilidad en pesos no hay informe; la de dólares es opcional (si falta, se estima con el MEP).
+    criticas = [f for f in fallas if not f.startswith("dietz_usd")]
+    estado = leer_estado()
+    estado.setdefault("periodo_hecho", {})[nombre] = not criticas
+    guardar_estado(estado)
+    if fallas:
+        (carpeta / "fallas.txt").write_text("\n".join(fallas), encoding="utf-8")
+    generador = BASE / "informes" / "periodo.py"
+    if not criticas and generador.exists():
+        try:
+            subprocess.run([sys.executable, str(generador), "--datos", str(carpeta), "--salida", str(carpeta)], check=True, timeout=900)
+        except Exception as e:
+            fallas.append(f"informe: {e}")
+    avisar(f"Informe {nombre}: " + ("listo" if not fallas else f"{len(fallas)} fallas (ver carpeta)"))
+    return not criticas
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario", "mensual"])
+    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario", "mensual", "periodo"])
+    ap.add_argument("--periodo", help="en 'periodo': AAAA-Tn (trimestre) o AAAA (año)")
     ap.add_argument("--mes", help="en 'mensual': AAAA-MM (por defecto, el mes anterior)")
     ap.add_argument("--desde", help="en 'diario': fecha AAAA-MM-DD desde la que bajar movimientos")
     ap.add_argument("--ver", action="store_true", help="en 'diario', mostrar la ventana")
@@ -813,7 +890,8 @@ def main():
 
     if a.comando == "diario" and a.si_falta and not a.desde:
         drive = carpeta_drive()
-        if drive and (drive / f"nasini_{dt.date.today():%Y%m%d}.json").exists():
+        pendiente = dt.date.today().day >= 15 and any(not leer_estado().get("periodo_hecho", {}).get(n) for n in periodos_vencidos())
+        if drive and (drive / f"nasini_{dt.date.today():%Y%m%d}.json").exists() and not pendiente:
             print("El archivo de hoy ya está en Drive (lo dejó el robot de GitHub): no hace falta entrar a Nasini.")
             return
 
@@ -836,12 +914,22 @@ def main():
                 mes = a.mes or (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
                 ok = mensual(page, mes)
                 sys.exit(0 if ok else 1)
+            elif a.comando == "periodo":
+                if not a.periodo:
+                    sys.exit("Falta --periodo (AAAA-Tn o AAAA)")
+                sys.exit(0 if periodo(page, a.periodo) else 1)
             else:
                 ok = diario(page, dt.date.fromisoformat(a.desde) if a.desde else None)
                 # Los primeros días hábiles del mes, también los datos del mes anterior (una vez).
                 mes = (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
                 if not a.sin_mensual and dt.date.today().day <= 5 and not leer_estado().get("mensual_hecho", {}).get(mes):
                     ok = mensual(page, mes) and ok
+                # Desde el 15 del mes que sigue al cierre (ya salió la inflación del INDEC), el informe del trimestre
+                # que cerró (y en enero, del año). Una vez.
+                if not a.sin_mensual and dt.date.today().day >= 15:
+                    for nombre in periodos_vencidos():
+                        if not leer_estado().get("periodo_hecho", {}).get(nombre):
+                            ok = periodo(page, nombre) and ok
                 try:
                     limpiar_archivos()
                 except Exception as e:

@@ -13,7 +13,10 @@
 
 const PORTAL_URL = 'https://longo-finance.github.io/Longo-Finance/';   // se puede cambiar con la propiedad PORTAL_URL
 const PORTAL_HOJA = 'Portal';
-const PORTAL_HISTORIAL = 'Historial portal';   // total de cada cuenta al cierre de cada día, para el gráfico de evolución
+const PORTAL_HISTORIAL = 'Historial portal';
+const PORTAL_INFORMES = 'Informes portal';   // índice de los PDF de informes por cuenta (y su contenido), para el portal
+const CARPETA_INFORMES = 'Informes Mensuales Clientes';
+const PORTAL_PRECIOS = 'Precios portal';     // historia diaria de precios de cada especie en cartera, para la ficha del portal   // total de cada cuenta al cierre de cada día, para el gráfico de evolución
 const CLIENTES_ENC = ['Cuenta', 'Cliente', 'Código', 'Activo', 'Link'];
 const PORTAL_MERCADOS_PRE = ['Futuro S&P 500', 'Futuro Nasdaq 100', 'Bono del Tesoro EE.UU. 10 años (%)', 'Petróleo WTI', 'Oro'];
 const PORTAL_DOLARES = ['Oficial', 'MEP', 'Contado con liquidación'];
@@ -87,7 +90,7 @@ function actualizarPortal_(ss) {
   const mep = num(cfg.getRange(CFG.mepUsado).getValue()) || num(cfg.getRange('B3').getValue()) || 1;
   const ctx = { mep, aforos: aforos_(ss), tasa: (() => { try { return caucionWeb_(); } catch (e) { return null; } })(),
     pagos: (() => { try { return leerPagos_(ss); } catch (e) { return {}; } })(), compras: (() => { try { return leerCompras_(ss); } catch (e) { return {}; } })(),
-    desdeNasini: fechaK_(cfg.getRange(CFG.tenencias).getValue()) || null, flujos: flujosFuturos_(), cheques: (() => { try { return chequesRaw_(ss); } catch (e) { return []; } })() };
+    desdeNasini: fechaK_(cfg.getRange(CFG.tenencias).getValue()) || null, flujos: flujosFuturos_(), bonos: (() => { try { return bonosPortal_(lines); } catch (e) { return {}; } })(), cheques: (() => { try { return chequesRaw_(ss); } catch (e) { return []; } })() };
   const inf = ultimosInformes_(ss), historia = [];
 
   const filas = activas.map(r => {
@@ -103,6 +106,8 @@ function actualizarPortal_(ss) {
     historia.push([cta, m.kpis]);
     return [cta, new Date(), JSON.stringify(foto)];
   }).filter(f => f[2].length < 49000);
+  try { indexarInformes_(ss); } catch (e) { console.warn('Informes del portal: ' + e.message); }
+  try { actualizarSeriesPortal_(ss, lines.filter(l => activas.some(a => String(a[0]).trim() === l.cuenta))); } catch (e) { console.warn('Precios del portal: ' + e.message); }
   try { if (act instanceof Date) guardarHistorial_(ss, Utilities.formatDate(act, TZ, 'yyyy-MM-dd'), historia, mep); } catch (e) { console.warn('Historial del portal: ' + e.message); }
 
   let P = ss.getSheetByName(PORTAL_HOJA);
@@ -140,9 +145,10 @@ function modeloCuenta_(cta, mias, c, ctx) {
     }
     const r = { sec, fx, imp, ars: imp * fx, vdAmt: prev != null ? (u - prev) * x.cantidad : 0, pl, costo: pc != null ? pc * x.cantidad : null, ticker: x.ticker.toUpperCase(), nombre: x.nombre, clase: x.clase };
     filas.push(r);
-    tenencias.push({ t: x.ticker, n: x.nombre, clase: x.clase, mon: x.moneda, cant: x.cantidad, precio: x.precio, var: r2_(x.var),
+    tenencias.push(Object.assign({ t: x.ticker, n: x.nombre, clase: x.clase, mon: x.moneda, cant: x.cantidad, precio: x.precio, var: r2_(x.var),
       valor: R(r.ars), hoy: R(r.vdAmt * fx), res: pl != null ? R(pl * fx) : null, resPct: pl != null && r.costo ? r2_(pl / r.costo * 100) : null,
-      resMon: sec, cobrado: cob ? R(cob * fx) : null });
+      resMon: sec, cobrado: cob ? R(cob * fx) : null, ppc: x.ppc, aforo: ctx.aforos[x.ticker.toUpperCase()] != null ? ctx.aforos[x.ticker.toUpperCase()] : 0,
+      compra: (ctx.compras[cta + '|' + x.ticker.toUpperCase()] || {}).fecha || null }, ctx.bonos && ctx.bonos[x.ticker.toUpperCase()] || {}));
   });
   const cheques = ctx.cheques.filter(h => String(h.cuenta).trim() === cta && h.estado !== 'Acreditado').map(h => {
     filas.push({ sec: 'ARS', imp: h.valor, ars: h.valor, vdAmt: 0, echeq: true });
@@ -189,6 +195,124 @@ function modeloCuenta_(cta, mias, c, ctx) {
   });
   cobros.sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : b.ars - a.ars);
   return { kpis, efectivo, cheques, caucion, tenencias, cobros: cobros.slice(0, 30) };
+}
+
+// ---------------------------------------------------------------- informes en PDF para el portal
+// Busca (una vez por hora) los PDF de informes en Drive: la carpeta "Informes Mensuales Clientes" (con sus subcarpetas) y
+// "Nasini automático/periodos" (trimestrales y anuales que arma la Mac). Reconoce el nombre que usan los generadores:
+//   "Informe Noviembre 2026 - <cliente> (cta 11054).pdf", "Informe 4º trimestre 2026 - …", "Informe anual 2026 - …".
+// La cuenta sale de "(cta N)"; si el nombre no la tiene, del cliente en la hoja Clientes, solo si todas las cuentas que
+// coinciden comparten el mismo link (así nunca se muestra un informe a otro cliente). El portal no tiene permiso de
+// Drive, así que el PDF se guarda en la hoja oculta "Informes portal" en base64 partido en celdas.
+const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function indexarInformes_(ss, forzar) {
+  const P = PropertiesService.getScriptProperties();
+  if (!forzar && Date.now() - Number(P.getProperty('informes_ts') || 0) < 3600000) return;
+  P.setProperty('informes_ts', String(Date.now()));
+  const archivos = [], visto = {};
+  const recorrer = (carpeta, nivel) => {
+    const fs = carpeta.getFilesByType(MimeType.PDF);
+    while (fs.hasNext()) { const f = fs.next(); if (!visto[f.getId()] && /^Informe\s/i.test(f.getName())) { visto[f.getId()] = 1; archivos.push(f); } }
+    if (nivel < 3) { const sub = carpeta.getFolders(); while (sub.hasNext()) recorrer(sub.next(), nivel + 1); }
+  };
+  const raices = DriveApp.getFoldersByName(CARPETA_INFORMES);
+  while (raices.hasNext()) { const r = raices.next(); if (!r.isTrashed()) recorrer(r, 0); }
+  try { const n = carpetaNasini_(); if (n) { const it = n.getFoldersByName('periodos'); while (it.hasNext()) recorrer(it.next(), 0); } } catch (e) { /* sin carpeta Nasini */ }
+
+  const C = ss.getSheetByName('Clientes');
+  const clientes = C && C.getLastRow() > 1 ? C.getRange(2, 1, C.getLastRow() - 1, 3).getValues().filter(r => r[0]).map(r => ({ cta: String(r[0]).trim(), nom: normal_(r[1]), cod: String(r[2]).trim() })) : [];
+  let sh = ss.getSheetByName(PORTAL_INFORMES);
+  if (!sh) { sh = hoja_(ss, PORTAL_INFORMES, ['Cuentas', 'Tipo', 'Período', 'Título', 'Archivo', 'Modificado', 'Partes', 'PDF (base64)']); sh.hideSheet(); sh.getRange('A:A').setNumberFormat('@'); sh.getRange('C:C').setNumberFormat('@'); }
+  const previas = {};
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().forEach(r => { if (r[4]) previas[r[4]] = r; });
+  const filas = [];
+  archivos.forEach(f => {
+    const inf = leerNombreInforme_(f.getName());
+    if (!inf) return;
+    let ctas = inf.ctas;
+    if (!ctas.length && inf.nombre) {
+      const pal = normal_(inf.nombre).split(' ').filter(w => w.length > 1), cand = clientes.filter(x => pal.length && pal.every(w => x.nom.split(' ').indexOf(w) >= 0));
+      const cods = cand.map(x => x.cod).filter((v, i, a) => a.indexOf(v) === i);
+      if (cand.length && cods.length === 1 && cods[0]) ctas = cand.map(x => x.cta);
+    }
+    if (!ctas.length || f.getSize() > 2.5e6) return;
+    const mod = f.getLastUpdated().getTime(), prev = previas[f.getId()];
+    let partes;
+    if (prev && Number(prev[5]) === mod && Number(prev[6]) > 0) partes = prev.slice(7, 7 + Number(prev[6]));
+    else { const b = Utilities.base64Encode(f.getBlob().getBytes()); partes = []; for (let i = 0; i < b.length; i += 45000) partes.push(b.slice(i, i + 45000)); }
+    filas.push([ctas.join(','), inf.tipo, inf.per, f.getName().replace(/\.pdf$/i, ''), f.getId(), mod, partes.length].concat(partes));
+  });
+  filas.sort((a, b) => a[2] < b[2] ? 1 : a[2] > b[2] ? -1 : 0);
+  const ancho = Math.max(8, ...filas.map(r => r.length));
+  const datos = filas.map(r => r.concat(Array(ancho - r.length).fill('')));
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+  if (sh.getMaxColumns() < ancho) sh.insertColumnsAfter(sh.getMaxColumns(), ancho - sh.getMaxColumns());
+  if (datos.length) sh.getRange(2, 1, datos.length, ancho).setValues(datos);
+  return datos.length;
+}
+// "Informe Noviembre 2026 - X (cta 11054).pdf" -> { tipo: 'Mensual', per: '2026-11', ctas: ['11054'], nombre: 'X' }
+function leerNombreInforme_(n) {
+  const s = String(n).replace(/\.pdf$/i, '').trim();
+  let m, tipo, per, resto;
+  if ((m = s.match(/^Informe\s+(\S+)\s+(\d{4})\s*-\s*(.+)$/i)) && MESES_ES.indexOf(normal_(m[1])) >= 0) { tipo = 'Mensual'; per = m[2] + '-' + ('0' + (MESES_ES.indexOf(normal_(m[1])) + 1)).slice(-2); resto = m[3]; }
+  else if ((m = s.match(/^Informe\s+([1-4])\s*(?:º|°|er|do|ro|to)?\s+trimestre\s+(\d{4})\s*-\s*(.+)$/i))) { tipo = 'Trimestral'; per = m[2] + '-T' + m[1]; resto = m[3]; }
+  else if ((m = s.match(/^Informe\s+anual\s+(\d{4})\s*-\s*(.+)$/i))) { tipo = 'Anual'; per = m[1]; resto = m[2]; }
+  else return null;
+  const c = resto.match(/\(\s*ctas?\.?\s*([\d\s,y]+)\)/i);
+  return { tipo, per, ctas: c ? c[1].split(/[^\d]+/).filter(Boolean) : [], nombre: resto.replace(/\([^)]*\)/g, '').trim() };
+}
+function normal_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+// Para correr a mano desde el editor: reindexa los informes ya mismo.
+function indexarInformesAhora() { return indexarInformes_(SpreadsheetApp.getActive(), true); }
+
+// TIR, duration modificada y vencimiento (Rava) de los bonos, ONs y letras en cartera, para la ficha. Se guarda 30 min.
+function bonosPortal_(lines) {
+  const c = CacheService.getScriptCache(), g = c.get('bonosPortal');
+  let ref = g ? JSON.parse(g) : null;
+  if (!ref) { ref = {}; const r = ravaBonos_(); Object.keys(r).forEach(k => { const b = r[k]; ref[k] = [isFinite(b.tir) ? r2_(b.tir) : null, isFinite(b.dm) ? r2_(b.dm) : null, b.vto || '']; });
+    try { c.put('bonosPortal', JSON.stringify(ref), 1800); } catch (e) { /* demasiado grande */ } }
+  const out = {};
+  lines.filter(l => ['Bonos', 'ONs', 'Letras'].indexOf(l.clase) >= 0).forEach(l => {
+    const t = l.ticker.toUpperCase(), b = ref[RAVA_USD[t]] || ref[l.moneda === 'USD' ? t + 'D' : t] || ref[t] || ref[t + 'D'];
+    if (b) out[t] = { tir: b[0] != null && Math.abs(b[0]) < 80 ? b[0] : null, dm: b[1], vto: b[2] || null };
+  });
+  return out;
+}
+
+// Una vez por día (después del cierre, o si falta): el cierre diario del último año de cada especie en cartera (Rava,
+// descarga de históricos) y el dólar MEP diario (ArgentinaDatos). Hoja oculta "Precios portal": Especie | Actualizado | JSON.
+function actualizarSeriesPortal_(ss, lines) {
+  const P = PropertiesService.getScriptProperties(), hoy = hoyK_(), hora = +Utilities.formatDate(new Date(), TZ, 'H');
+  let sh = ss.getSheetByName(PORTAL_PRECIOS);
+  if (sh && (P.getProperty('series_dia') === hoy || hora < 18)) return;
+  if (!sh) { sh = hoja_(ss, PORTAL_PRECIOS, ['Especie', 'Actualizado', 'Cierres diarios (JSON)']); sh.hideSheet(); sh.getRange('A:A').setNumberFormat('@'); }
+  P.setProperty('series_dia', hoy);
+  const desde = hoyK_(-400), tickers = [];
+  lines.filter(l => l.clase !== 'Futuros').forEach(l => { const t = l.ticker.toUpperCase(); if (tickers.indexOf(t) < 0 && /^[A-Z0-9]{1,12}$/.test(t)) tickers.push(t); });
+  const filas = [];
+  const resp = UrlFetchApp.fetchAll(tickers.map(t => ({ url: 'https://www.rava.com/perfil/descarga-historicos/' + t, muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } })));
+  tickers.forEach((t, i) => {
+    try { if (resp[i].getResponseCode() !== 200) return; const s = serieRava_(resp[i].getContentText(), desde); if (s.length > 5) filas.push([t, new Date(), JSON.stringify(s)]); } catch (e) { /* especie sin historia */ }
+  });
+  try {
+    const mep = fetchJson_('https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa').filter(x => x.fecha >= desde && x.venta > 0).map(x => [x.fecha, x.venta]);
+    if (mep.length) filas.push(['_MEP', new Date(), JSON.stringify(mep)]);
+  } catch (e) { console.warn('MEP histórico: ' + e.message); }
+  if (!filas.length) return;
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
+  sh.getRange(2, 1, filas.length, 3).setValues(filas.filter(f => f[2].length < 49000));
+}
+// CSV de Rava (especie,apertura,maximo,minimo,ultimo,fecha,...): [[fecha, cierre], ...] desde `desde`. El índice MERVAL trae
+// una columna menos, así que el cierre es el campo anterior a la fecha.
+function serieRava_(csv, desde) {
+  const out = [];
+  csv.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1).forEach(l => {
+    const c = l.split(','), i = c.findIndex(v => /^\d{4}-\d\d-\d\d$/.test(v));
+    if (i < 1 || c[i] < desde) return;
+    const v = parseFloat(c[i - 1]);
+    if (v > 0) out.push([c[i], v]);
+  });
+  return out;
 }
 
 // Cronogramas futuros guardados por actualizarPagosBonos_ (propiedades flujo_TICKER: { m: moneda, f: [[fecha, renta, amort], ...] }).
