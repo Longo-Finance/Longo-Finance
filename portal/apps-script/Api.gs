@@ -56,15 +56,16 @@ function datos_(c) {
   return out;
 }
 
-// Evolución diaria de cada cuenta (hoja "Historial portal", la llena Portal.gs): [fecha, total en pesos, total en dólares, variación %, MEP].
+// Evolución de cada cuenta (hoja "Historial portal", la llena Portal.gs): [fecha, total en pesos, total en dólares, variación %, MEP,
+// 1 si es un cierre mensual de Nasini].
 function agregarHistoria_(ss, cuentas) {
   const H = ss.getSheetByName('Historial portal');
   if (!H || H.getLastRow() < 2) return;
   const ctas = {}; cuentas.forEach(d => { ctas[d.cuenta] = d; d.historia = []; });
   const tz = ss.getSpreadsheetTimeZone(), n = v => typeof v === 'number' && isFinite(v) ? v : null;
-  H.getRange(2, 1, H.getLastRow() - 1, 6).getValues().forEach(r => {
+  H.getRange(2, 1, H.getLastRow() - 1, Math.max(6, Math.min(7, H.getLastColumn()))).getValues().forEach(r => {
     const d = ctas[String(r[1]).trim()], f = r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0]).trim();
-    if (d && /^\d{4}-\d\d-\d\d$/.test(f)) d.historia.push([f, n(r[2]), n(r[3]), n(r[4]), n(r[5])]);
+    if (d && /^\d{4}-\d\d-\d\d$/.test(f)) d.historia.push([f, n(r[2]), n(r[3]), n(r[4]), n(r[5])].concat(r[6] === 'Nasini' ? [1] : []));
   });
   cuentas.forEach(d => { d.historia.sort((a, b) => a[0] < b[0] ? -1 : 1); d.historia = d.historia.slice(-800); });
 }

@@ -876,12 +876,34 @@ def periodo(page, nombre):
     return not criticas
 
 
+def historial(page, desde):
+    """Patrimonio al cierre de cada mes, desde `desde` hasta el primer día del mes actual, por cuenta: la rentabilidad
+    Dietz de Nasini abre el rango mes a mes (valor inicial, fondeo, valor final y rentabilidad). Lo usa el gráfico de
+    evolución del portal para los meses anteriores a que empezara a guardar los cierres diarios."""
+    hasta = dt.date.today().replace(day=1)
+    drive = carpeta_drive()
+    carpeta = (drive or SALIDA) / "historial"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    datos, fallas = {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "cuentas": {}}, []
+    ir_a(page, "Rentabilidad de cartera (Dietz Modified) (AN/AP)")
+    for c in CUENTAS:
+        try:
+            datos["cuentas"][c] = dietz(page, c, desde, hasta)
+        except Exception as e:
+            guardar_diagnostico(page, f"historial-{c}")
+            fallas.append(f"{c}: {str(e)[:80]}")
+    (carpeta / "dietz_mensual.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"Historial: {len(datos['cuentas'])} cuentas" + (f", {len(fallas)} fallas" if fallas else ""))
+    avisar("Historial de patrimonio: " + ("listo" if not fallas else f"{len(fallas)} fallas"))
+    return bool(datos["cuentas"])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario", "mensual", "periodo"])
+    ap.add_argument("comando", choices=["clave", "probar", "explorar", "diario", "mensual", "periodo", "historial"])
     ap.add_argument("--periodo", help="en 'periodo': AAAA-Tn (trimestre) o AAAA (año)")
     ap.add_argument("--mes", help="en 'mensual': AAAA-MM (por defecto, el mes anterior)")
-    ap.add_argument("--desde", help="en 'diario': fecha AAAA-MM-DD desde la que bajar movimientos")
+    ap.add_argument("--desde", help="en 'diario': fecha AAAA-MM-DD desde la que bajar movimientos; en 'historial': desde cuándo")
     ap.add_argument("--ver", action="store_true", help="en 'diario', mostrar la ventana")
     ap.add_argument("--si-falta", action="store_true",
                     help="en 'diario', no correr si el archivo de hoy ya está en Drive (lo dejó el robot de GitHub)")
@@ -915,6 +937,9 @@ def main():
                 mes = a.mes or (dt.date.today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
                 ok = mensual(page, mes)
                 sys.exit(0 if ok else 1)
+            elif a.comando == "historial":
+                desde = dt.date.fromisoformat(a.desde) if a.desde else dt.date(dt.date.today().year - 1, 1, 1)
+                sys.exit(0 if historial(page, desde.replace(day=1)) else 1)
             elif a.comando == "periodo":
                 if not a.periodo:
                     sys.exit("Falta --periodo (AAAA-Tn o AAAA)")

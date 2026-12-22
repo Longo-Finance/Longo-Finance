@@ -322,15 +322,17 @@
   }
 
   // ---------- evolución del patrimonio
-  // historia de cada cuenta: [fecha, total en pesos, total en dólares, variación del día %, MEP]. Varias cuentas: se suman
-  // los días en que están todas.
+  // historia de cada cuenta: [fecha, total en pesos, total en dólares, variación del día %, MEP]. Antes de los cierres
+  // diarios puede traer cierres mensuales de Nasini (la variación es la rentabilidad del mes). Varias cuentas: se suman las
+  // fechas en que están todas, salvo las cuentas que todavía no existían en esa fecha.
   function serieDe(cs) {
-    const por = {};
+    const por = {}, desde = cs.map(c => (c.historia || []).reduce((m, h) => !m || h[0] < m ? h[0] : m, ''));
     cs.forEach(c => (c.historia || []).forEach(h => {
-      const x = por[h[0]] = por[h[0]] || { f: h[0], ars: 0, usd: 0, n: 0, varPeso: 0, mep: h[4] };
+      const x = por[h[0]] = por[h[0]] || { f: h[0], ars: 0, usd: 0, n: 0, varPeso: 0, mep: h[4], mensual: false };
+      if (h[5]) x.mensual = true;
       x.ars += h[1] || 0; x.usd += h[2] || 0; x.n++; x.varPeso += (h[3] || 0) * (h[1] || 0);
     }));
-    return Object.keys(por).sort().map(k => por[k]).filter(x => x.n === cs.length).map(x => ({ f: x.f, ars: x.ars, usd: x.usd, mep: x.mep, var: x.ars ? x.varPeso / x.ars : 0 }));
+    return Object.keys(por).sort().map(k => por[k]).filter(x => x.n === cs.length - desde.filter(d => !d || d > x.f).length).map(x => ({ f: x.f, ars: x.ars, usd: x.usd, mep: x.mep, mensual: x.mensual, var: x.ars ? x.varPeso / x.ars : 0 }));
   }
   const PERIODOS = [['1m', '1 mes', 31], ['3m', '3 meses', 92], ['6m', '6 meses', 183], ['1a', '1 año', 366], ['todo', 'Todo', 1e5]];
   function recorte(serie) {
@@ -355,22 +357,26 @@
       '<div class="evo-dato"><div><span class="sub">Desde el ' + fechaK(a.f) + '</span><b class="' + cls(dv) + '">' + (enUSD() ? sigU(dv) : sigP(dv)) + '</b><span class="' + cls(dp) + '">' + pct(dp) + '</span></div>' +
       (rend != null ? '<div><span class="sub">Rendimiento de la cartera</span><b class="' + cls(rend) + '">' + pct(rend) + '</b><span class="sub">sin depósitos ni retiros</span></div>' : '') + '</div>' +
       '<div class="graf" id="graf" role="img" aria-label="Evolución del patrimonio desde el ' + fechaK(a.f) + ' hasta el ' + fechaK(b.f) + '"></div>' +
-      '<p class="nota">El patrimonio es el total general de cada cierre e incluye depósitos y retiros.' + (rend != null ? ' El rendimiento de la cartera es estimado: encadena la variación de mercado de cada día.' : '') + '</p></div>';
+      '<p class="nota">El patrimonio es el total general de cada cierre e incluye depósitos y retiros.' + (l.some(x => x.mensual) ? ' Los meses anteriores al registro diario muestran el cierre de cada mes según Nasini.' : '') +
+      (rend != null ? ' El rendimiento de la cartera es estimado: encadena la rentabilidad de cada mes y la variación de mercado de cada día.' : '') + '</p></div>';
   }
   function pintarGrafico() {
     const el = document.getElementById('graf');
     if (!el || !serieActual) return;
-    linea(el, serieActual.map(x => ({ f: x.f, v: valorEn(x) })), { corto, largo: v => enUSD() ? usd(v) : pesos(v), dif: v => (enUSD() ? sigU(v) : sigP(v)) + ' contra el día anterior' });
+    linea(el, serieActual.map(x => ({ f: x.f, v: valorEn(x) })), { corto, largo: v => enUSD() ? usd(v) : pesos(v), dif: v => (enUSD() ? sigU(v) : sigP(v)) + ' contra el cierre anterior' });
   }
   // Gráfico de línea genérico: l = [{ f: 'AAAA-MM-DD', v }]. o.corto (eje), o.largo (detalle) y o.dif (cambio contra el punto anterior).
   function linea(el, l, o) {
     const W = el.clientWidth || 600, H = o.alto || 200, iz = 8, ar = 10, ab = 26;
     const vs = l.map(x => x.v), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), pad = (mx - mn) * 0.12 || Math.abs(mx) * 0.02 || 1;
-    const lo = mn - pad, hi = mx + pad, de = 14 + 6.6 * Math.max(o.corto(lo).length, o.corto(hi).length), X = i => iz + (W - iz - de) * (l.length === 1 ? 0.5 : i / (l.length - 1)), Y = v => ar + (H - ar - ab) * (1 - (v - lo) / (hi - lo));
+    // Eje horizontal por fecha (no por punto): así los cierres mensuales y los diarios quedan a escala.
+    const ts = l.map(x => Date.parse(x.f + 'T12:00:00')), t0 = ts[0], t1 = ts[ts.length - 1];
+    const lo = mn - pad, hi = mx + pad, de = 14 + 6.6 * Math.max(o.corto(lo).length, o.corto(hi).length), X = i => iz + (W - iz - de) * (l.length === 1 || t1 === t0 ? 0.5 : (ts[i] - t0) / (t1 - t0)), Y = v => ar + (H - ar - ab) * (1 - (v - lo) / (hi - lo));
     let g = '';
     for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v);
       g += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" class="g-grid"/><text x="' + (W - de + 8) + '" y="' + (y + 4) + '" class="g-txt">' + o.corto(v) + '</text>'; }
-    const idx = l.length > 2 ? [0, Math.floor((l.length - 1) / 2), l.length - 1] : [0, l.length - 1];
+    const medio = ts.reduce((m, t, i) => Math.abs(t - (t0 + t1) / 2) < Math.abs(ts[m] - (t0 + t1) / 2) ? i : m, 0);
+    const idx = l.length > 2 && medio > 0 && medio < l.length - 1 ? [0, medio, l.length - 1] : [0, l.length - 1];
     idx.forEach((i, j) => { g += '<text x="' + X(i) + '" y="' + (H - 6) + '" class="g-txt" text-anchor="' + (j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle') + '">' + fechaK(l[i].f) + '</text>'; });
     const pts = l.map((x, i) => X(i).toFixed(1) + ',' + Y(x.v).toFixed(1));
     g += '<polygon points="' + X(0) + ',' + (H - ab) + ' ' + pts.join(' ') + ' ' + X(l.length - 1) + ',' + (H - ab) + '" class="g-area"/>';
@@ -381,7 +387,7 @@
     const hit = el.querySelector('.g-hit'), cruz = el.querySelector('.g-cruz'), sel = el.querySelector('.g-sel'), tip = el.querySelector('.g-tip');
     const mover = ev => {
       const r = el.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
-      const i = Math.max(0, Math.min(l.length - 1, Math.round((px - iz) / ((W - iz - de) || 1) * (l.length - 1))));
+      let i = 0; for (let k = 1; k < l.length; k++) if (Math.abs(X(k) - px) < Math.abs(X(i) - px)) i = k;
       const x = X(i), y = Y(l[i].v), pv = i ? l[i].v - l[i - 1].v : null;
       cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.style.display = ''; sel.setAttribute('cx', x); sel.setAttribute('cy', y); sel.style.display = '';
       tip.innerHTML = '<span class="sub">' + diaK(l[i].f) + '</span><b>' + o.largo(l[i].v) + '</b>' + (pv != null && o.dif ? '<span class="' + cls(pv) + '">' + o.dif(pv) + '</span>' : '');

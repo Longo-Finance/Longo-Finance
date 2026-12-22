@@ -24,6 +24,10 @@ on:
         description: "Informes trimestrales o anuales a armar, separados por coma: 2026-T3,2026-T2 o 2026 (vacío: ninguno)"
         required: false
         default: ""
+      historial:
+        description: "Patrimonio al cierre de cada mes desde AAAA-MM-DD, para el gráfico del portal (vacío: no)"
+        required: false
+        default: ""
 
 concurrency:
   group: nasini-robot
@@ -46,6 +50,7 @@ jobs:
       DESDE: ${{ inputs.desde }}
       MES: ${{ inputs.mensual }}
       PERIODO: ${{ inputs.periodo }}
+      HISTORIAL: ${{ inputs.historial }}
     steps:
       - uses: actions/checkout@v5
 
@@ -67,6 +72,10 @@ jobs:
       - name: Datos del informe mensual
         if: ${{ !cancelled() && inputs.mensual != '' }}
         run: python nasini-auto/nasini.py mensual --mes "$MES"
+
+      - name: Patrimonio mes a mes
+        if: ${{ !cancelled() && inputs.historial != '' }}
+        run: python nasini-auto/nasini.py historial --desde "$HISTORIAL"
 
       - name: Informes trimestrales o anuales
         if: ${{ !cancelled() && inputs.periodo != '' }}

@@ -97,7 +97,7 @@ function dispararRobot_(hoy, manual) {
   // Movimientos desde el día anterior al último archivo cargado (como la Mac); si nunca se cargó, los últimos 7 días.
   const desde = ultima ? Utilities.formatDate(new Date(new Date(ultima + 'T12:00:00-03:00').getTime() - 86400000), TZ, 'yyyy-MM-dd') : '';
   ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches',
-    { ref: GH_RAMA, inputs: { desde: desde, mensual: mesPendiente_(), periodo: periodoPendiente_() } });
+    { ref: GH_RAMA, inputs: { desde: desde, mensual: mesPendiente_(), periodo: periodoPendiente_(), historial: '' } });
   const d = JSON.parse(P.getProperty('NASINI_GH_DIA') || '{}');
   P.setProperty('NASINI_GH_DIA', JSON.stringify({ fecha: hoy, n: (d.fecha === hoy ? d.n : 0) + (manual ? 0 : 1), pendiente: true,
     desde: Date.now() }));
@@ -112,6 +112,27 @@ function periodoPendiente_() {
   const c = carpetaNasini_(), per = c && subcarpeta_(c, 'periodos', false);
   return nombres.filter(n => { const x = per && subcarpeta_(per, n, false); return !(x && x.searchFiles("title contains 'Informe ' and mimeType = 'application/pdf'").hasNext()); }).join(',');
 }
+// Menú: patrimonio de cada cuenta al cierre de cada mes, desde Nasini, para el gráfico de evolución del portal.
+function historialNasiniGitHub() {
+  const ui = SpreadsheetApp.getUi();
+  if (!ghToken_()) return ui.alert('Primero: menú Carteras → "Conectar el robot de GitHub".');
+  const r = ui.prompt('Evolución del patrimonio desde Nasini', 'Desde qué mes traer los cierres (AAAA-MM, por ejemplo 2025-01). ' +
+    'El robot consulta la rentabilidad Dietz de cada cuenta mes a mes y la planilla completa el gráfico del portal hacia atrás.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const m = r.getResponseText().trim().match(/^(\d{4})-(\d\d)$/);
+  if (!m || +m[2] < 1 || +m[2] > 12) return ui.alert('Formato: AAAA-MM, por ejemplo 2025-01.');
+  try {
+    ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: GH_RAMA, inputs: { desde: '', mensual: '', periodo: '', historial: m[0] + '-01' } });
+    ui.alert('Evolución del patrimonio', 'Listo: el robot ya está corriendo. En unos 20 minutos la planilla trae los cierres y el gráfico del portal los muestra.', ui.ButtonSet.OK);
+  } catch (e) { ui.alert('Evolución del patrimonio', 'No se pudo disparar: ' + e.message, ui.ButtonSet.OK); }
+}
+// Si ya hay un archivo bajado en Drive (historial/dietz_mensual.json), lo vuelve a cargar en el historial del portal.
+function cargarHistorialNasiniAhora() {
+  const c = carpetaNasini_(), h = c && subcarpeta_(c, 'historial', false), it = h && h.getFilesByName('dietz_mensual.json');
+  if (!it || !it.hasNext()) return console.log('No está historial/dietz_mensual.json en la carpeta de Nasini.');
+  console.log('Cierres mensuales cargados: ' + cargarHistorialNasini_(SpreadsheetApp.getActive(), it.next().getBlob().getDataAsString('UTF-8')));
+}
+
 // Menú: informes trimestrales o anuales de períodos ya cerrados (por ejemplo, trimestres anteriores), con el robot de GitHub.
 function informesPeriodoGitHub() {
   const ui = SpreadsheetApp.getUi();
@@ -122,7 +143,7 @@ function informesPeriodoGitHub() {
   const lista = r.getResponseText().split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
   if (!lista.length || lista.some(x => !/^\d{4}(-T[1-4])?$/.test(x))) return ui.alert('Formato: 2026-T3 para un trimestre o 2026 para el año, separados por coma.');
   try {
-    ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: GH_RAMA, inputs: { desde: '', mensual: '', periodo: lista.join(',') } });
+    ghApi_('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: GH_RAMA, inputs: { desde: '', mensual: '', periodo: lista.join(','), historial: '' } });
     ui.alert('Informes trimestrales o anuales', 'Listo: el robot ya está corriendo (' + lista.join(', ') + '). Los informes aparecen en la carpeta ' +
       '"Nasini automático/periodos" y en el portal de clientes cuando la planilla traiga el resultado.', ui.ButtonSet.OK);
   } catch (e) { ui.alert('Informes trimestrales o anuales', 'No se pudo disparar: ' + e.message, ui.ButtonSet.OK); }
@@ -200,6 +221,14 @@ function guardarEnNasini_(blobs) {
     const partes = String(b.getName()).replace(/\\/g, '/').split('/').filter(Boolean);
     const nombre = partes.pop();
     const periodo = partes[0] === 'periodos' && partes.length === 2 && /^\d{4}(-T[1-4])?$/.test(partes[1]);
+    if (partes.length === 1 && partes[0] === 'historial' && nombre === 'dietz_mensual.json') {   // patrimonio mes a mes
+      const texto = b.getDataAsString('UTF-8'), dest = subcarpeta_(carpeta, 'historial', true), ya = dest.getFilesByName(nombre);
+      if (ya.hasNext()) ya.next().setContent(texto); else dest.createFile(nombre, texto, 'application/json');
+      try { console.log('Historial de Nasini: ' + cargarHistorialNasini_(SpreadsheetApp.getActive(), texto) + ' cierres mensuales'); }
+      catch (e) { console.warn('Historial de Nasini: ' + e.message); }
+      n++;
+      return;
+    }
     if (!nombre || nombre.startsWith('.') || (/\.pdf$/i.test(nombre) && !(periodo && /^Informe /.test(nombre)))) return;
     const raiz = partes.length === 0 && /^nasini_\d{8}\.json$/.test(nombre);
     const mensual = partes[0] === 'mensual' && partes.length === 2 && /^\d{4}-\d\d$/.test(partes[1]);

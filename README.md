@@ -19,6 +19,11 @@ implementación, así que el link no cambia.
   Sin la Mac lo hace el robot de GitHub: la planilla se lo pide sola en esas mismas fechas, y para períodos anteriores está el
   menú Carteras → "Informes trimestrales o anuales (GitHub)" (o en GitHub, Actions → Robot de Nasini → Run workflow, campo
   *periodo*). Los PDF quedan en *Nasini automático/periodos* y aparecen en el portal.
+- **Evolución del patrimonio hacia atrás:** menú Carteras → "Evolución del patrimonio desde Nasini (GitHub)" (o Actions →
+  Robot de Nasini → campo *historial* con AAAA-MM-DD, o en la Mac `nasini.py historial --desde 2025-01-01`). Trae de la
+  rentabilidad Dietz de Nasini el patrimonio al cierre de cada mes y la planilla lo agrega a la hoja oculta "Historial portal"
+  antes del primer cierre diario de cada cuenta (columna Origen = Nasini). Si el archivo ya está en Drive
+  (*Nasini automático/historial/dietz_mensual.json*), `cargarHistorialNasiniAhora` lo vuelve a cargar.
 - `apps-script/appsscript.json` — configuración del proyecto (zona horaria y acceso a la app web).
 - `.github/workflows/deploy.yml` — publicación automática.
 

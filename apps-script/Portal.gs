@@ -339,6 +339,42 @@ function guardarHistorial_(ss, dia, historia, mep) {
   if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas);
 }
 
+// Cierres mensuales de Nasini (historial/dietz_mensual.json, lo deja el robot con "nasini.py historial") en la hoja del
+// historial: completan el gráfico de evolución hacia atrás, antes del primer cierre diario de cada cuenta. La columna de
+// variación lleva la rentabilidad Dietz del mes, así el rendimiento del portal sigue sin contar depósitos ni retiros.
+function cargarHistorialNasini_(ss, texto) {
+  const d = JSON.parse(texto), cuentas = d.cuentas || {};
+  const num = t => { const v = parseFloat(String(t || '').replace(/[%\s$]/g, '').replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
+  const iso = t => { const m = String(t || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+  let mep = [];
+  try { mep = fetchJson_('https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa').map(x => [String(x.fecha), +x.venta]).sort((a, b) => a[0] < b[0] ? -1 : 1); } catch (e) { console.warn('MEP histórico: ' + e.message); }
+  const mepAl = f => { let v = null; for (let i = 0; i < mep.length && mep[i][0] <= f; i++) v = mep[i][1]; return v; };
+  let sh = ss.getSheetByName(PORTAL_HISTORIAL);
+  if (!sh) { sh = hoja_(ss, PORTAL_HISTORIAL, ['Fecha', 'Cuenta', 'Total en pesos', 'Total en dólares', 'Variación del día (%)', 'Dólar MEP']); sh.hideSheet(); sh.getRange('A:B').setNumberFormat('@'); }
+  if (sh.getLastColumn() < 7) sh.getRange(1, 7).setValue('Origen').setFontWeight('bold');
+  const fmt = v => v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v).trim();
+  const n = sh.getLastRow() - 1, previas = n > 0 ? sh.getRange(2, 1, n, 7).getValues() : [];
+  const quedan = previas.filter(r => !(String(r[6]) === 'Nasini' && cuentas[String(r[1]).trim()]));   // se reemplaza lo cargado antes
+  const primerDiario = {};
+  quedan.forEach(r => { const c = String(r[1]).trim(), f = fmt(r[0]); if (!primerDiario[c] || f < primerDiario[c]) primerDiario[c] = f; });
+  const nuevas = [];
+  Object.keys(cuentas).forEach(c => {
+    const meses = ((cuentas[c] || {}).filas || []).filter(f => String(f[0]) === c).map(f => ({ ini: iso(f[2]), fin: iso(f[3]), vi: num(f[5]), vf: num(f[7]), pct: num(f[9]) }))
+      .filter(m => m.ini && m.fin && (new Date(m.fin) - new Date(m.ini)) <= 32 * 86400000 && (m.vi || m.vf))
+      .filter((m, i, l) => l.findIndex(x => x.fin === m.fin) === i).sort((a, b) => a.fin < b.fin ? -1 : 1);
+    if (!meses.length) return;
+    const puntos = [[meses[0].ini, meses[0].vi, '']].concat(meses.map(m => [m.fin, m.vf, m.vi > 0 && m.pct != null ? m.pct : '']));
+    puntos.filter(p => p[1] > 0 && (!primerDiario[c] || p[0] < primerDiario[c])).forEach(p => {
+      const dm = mepAl(p[0]);
+      nuevas.push([p[0], c, p[1], dm ? p[1] / dm : '', p[2], dm || '', 'Nasini']);
+    });
+  });
+  const filas = quedan.map(r => [fmt(r[0])].concat(r.slice(1))).concat(nuevas).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  if (n > 0) sh.getRange(2, 1, n, 7).clearContent();
+  if (filas.length) sh.getRange(2, 1, filas.length, 7).setValues(filas);
+  return nuevas.length;
+}
+
 // Último premarket y último postmarket guardados en la hoja Informes (sin balances ni oportunidades).
 function ultimosInformes_(ss) {
   const sh = ss.getSheetByName('Informes'), out = { premarket: null, postmarket: null };

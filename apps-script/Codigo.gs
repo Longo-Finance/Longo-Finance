@@ -33,6 +33,7 @@ function onOpen() {
     .addItem('Cargar posiciones de Nasini ahora', 'cargarResumenNasini')
     .addItem('Correr el robot de Nasini ahora (GitHub)', 'correrRobotGitHubAhora')
     .addItem('Informes trimestrales o anuales (GitHub)', 'informesPeriodoGitHub')
+    .addItem('Evolución del patrimonio desde Nasini (GitHub)', 'historialNasiniGitHub')
     .addItem('Actualizar pagos de bonos (renta y amortización)', 'pagosBonosAhora')
     .addSeparator()
     .addItem('Generar informe premarket', 'premarketAhora')
