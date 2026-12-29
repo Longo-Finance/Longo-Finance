@@ -196,8 +196,16 @@ def loguear(page):
         pass
     page.wait_for_timeout(3000)
     texto = page.inner_text("body")[:3000].lower()
-    if page.locator("input[type=password]:visible").count():
-        avisar("Nasini no aceptó el login (¿cambió la contraseña?). No reintento para no bloquear la cuenta.")
+    n_claves = page.locator("input[type=password]:visible").count()
+    if n_claves:
+        # Qué dice la pantalla (sin datos de acceso: el texto de la página no incluye lo tipeado en los campos).
+        lineas = [l.strip() for l in page.inner_text("body").splitlines() if l.strip()]
+        motivo = [l for l in lineas if re.search(r"contrase|clave|usuario|bloque|vencid|expir|incorrect|inv[aá]lid|intento|error", l, re.I)]
+        print("Pantalla de Nasini después del login:", " | ".join((motivo or lineas)[:6])[:400])
+        if n_claves >= 2 or re.search(r"vencid|expir|cambi[aá]r? (la |su )?contrase|nueva contrase", texto):
+            avisar("Nasini pide cambiar la contraseña: entrá vos a la web, cambiala y cargá la nueva en GitHub (secreto NASINI_CLAVE) y en la Mac.")
+        else:
+            avisar("Nasini no aceptó el login (¿cambió la contraseña?). No reintento para no bloquear la cuenta.")
         return False
     if re.search(r"c[óo]digo|token|verificaci[óo]n", texto) and page.locator("input:visible").count() <= 3:
         avisar("Nasini pide un código de verificación: hace falta que entres vos esta vez.")
